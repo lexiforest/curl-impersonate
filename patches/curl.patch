@@ -505,6 +505,21 @@ index 0000000000..c1429c6c01
 +
 +CURLE_OK (0) means everything was OK, non-zero means an error occurred, see
 +libcurl-errors(3).
+diff --git a/docs/libcurl/opts/CURLOPT_COOKIEFILE.md b/docs/libcurl/opts/CURLOPT_COOKIEFILE.md
+index ccccba5fe3..d386411ef4 100644
+--- a/docs/libcurl/opts/CURLOPT_COOKIEFILE.md
++++ b/docs/libcurl/opts/CURLOPT_COOKIEFILE.md
+@@ -35,6 +35,10 @@ headers (Set-Cookie style) dumped to a file.
+ It also enables the cookie engine, making libcurl parse and send cookies on
+ subsequent requests with this handle.
+ 
++The cookie engine sends matching cookies with longer paths first.
++For equal-length paths, it sends older cookies first.
++For cookies loaded into an empty engine, file order supplies the creation order.
++
+ By passing the empty string ("") to this option, you enable the cookie engine
+ without reading any initial cookies. If you tell libcurl the filename is "-"
+ (a single minus sign), libcurl instead reads from stdin.
 diff --git a/docs/libcurl/opts/CURLOPT_SSL_OPTIONS.md b/docs/libcurl/opts/CURLOPT_SSL_OPTIONS.md
 index ccbb4895ef..af5ceff942 100644
 --- a/docs/libcurl/opts/CURLOPT_SSL_OPTIONS.md
@@ -1348,6 +1363,53 @@ index d48a2b977e..03ed4e7692 100644
    ldap.c             \
    llist.c            \
    macos.c            \
+diff --git a/lib/cf-https-connect.c b/lib/cf-https-connect.c
+index fbef123906..735f38ffc3 100644
+--- a/lib/cf-https-connect.c
++++ b/lib/cf-https-connect.c
+@@ -286,6 +286,27 @@ static bool cf_hc_may_h3(struct Curl_cfilter *cf,
+   return !ctx->check_h3_result;
+ }
+ 
++static bool cf_hc_may_choose_alpn(struct Curl_cfilter *cf,
++                                   struct Curl_easy *data,
++                                   enum alpnid maybe,
++                                   enum alpnid already_using)
++{
++  http_majors allowed = data->state.http_neg.allowed;
++
++  if(maybe == already_using)
++    return FALSE;
++  switch(maybe) {
++  case ALPN_h1:
++    return (allowed & CURL_HTTP_V1x) != 0;
++  case ALPN_h2:
++    return (allowed & CURL_HTTP_V2x) != 0;
++  case ALPN_h3:
++    return (allowed & CURL_HTTP_V3x) && cf_hc_may_h3(cf, data);
++  default:
++    return FALSE;
++  }
++}
++
+ static enum alpnid cf_hc_get_httpsrr_alpn(struct Curl_cfilter *cf,
+                                           struct Curl_easy *data,
+                                           enum alpnid not_this_one)
+@@ -450,6 +471,14 @@ static void cf_hc_set_baller2(struct Curl_cfilter *cf,
+ 
+   if(ctx->ballers_complete)
+     return; /* already done */
++  /* HTTPS-RR can select h1 and h2 as separate attempts. Only finish
++   * selection early when no other allowed ALPN can be used. */
++  if(!cf_hc_may_choose_alpn(cf, data, ALPN_h1, alpn1) &&
++     !cf_hc_may_choose_alpn(cf, data, ALPN_h2, alpn1) &&
++     !cf_hc_may_choose_alpn(cf, data, ALPN_h3, alpn1)) {
++    ctx->ballers_complete = TRUE;
++    return;
++  }
+   if(!ctx->httpsrr_resolved)
+     return; /* HTTPS-RR pending */
+ 
 diff --git a/lib/cf-ip-happy.c b/lib/cf-ip-happy.c
 index e3c0944d39..8ad1e7f382 100644
 --- a/lib/cf-ip-happy.c
@@ -1499,7 +1561,7 @@ index 68f7f88e9d..8ec209881e 100644
    if(ctx->addr.family == AF_INET6) {
  #ifdef USE_WINSOCK
 diff --git a/lib/cookie.c b/lib/cookie.c
-index cea93d6142..e3f5db5a94 100644
+index cea93d6142..d92c8c7e03 100644
 --- a/lib/cookie.c
 +++ b/lib/cookie.c
 @@ -44,6 +44,9 @@
@@ -1525,7 +1587,56 @@ index cea93d6142..e3f5db5a94 100644
    if(flags & COOKIE_HTTPHEADER)
      data->req.setcookies++;
  
-@@ -1507,6 +1516,39 @@ static char *get_netscape_format(const struct Cookie *co)
+@@ -1238,43 +1247,18 @@ CURLcode Curl_cookie_loadfiles(struct Curl_easy *data,
+   return result;
+ }
+ 
+-/*
+- * cookie_sort
+- *
+- * Helper function to sort cookies such that the longest path gets before the
+- * shorter path. Path, domain and name lengths are considered in that order,
+- * with the creationtime as the tiebreaker. The creationtime is guaranteed to
+- * be unique per cookie, so we know we will get an ordering at that point.
+- */
++/* Send cookies with longer paths first, then older cookies first. */
+ static int cookie_sort(const void *p1, const void *p2)
+ {
+   const struct Cookie *c1 = *(const struct Cookie * const *)p1;
+   const struct Cookie *c2 = *(const struct Cookie * const *)p2;
+-  size_t l1, l2;
+-
+-  /* 1 - compare cookie path lengths */
+-  l1 = c1->path ? strlen(c1->path) : 0;
+-  l2 = c2->path ? strlen(c2->path) : 0;
+-
+-  if(l1 != l2)
+-    return (l2 > l1) ? 1 : -1; /* avoid size_t <=> int conversions */
+-
+-  /* 2 - compare cookie domain lengths */
+-  l1 = c1->domain ? strlen(c1->domain) : 0;
+-  l2 = c2->domain ? strlen(c2->domain) : 0;
+-
+-  if(l1 != l2)
+-    return (l2 > l1) ? 1 : -1; /* avoid size_t <=> int conversions */
+-
+-  /* 3 - compare cookie name lengths */
+-  l1 = c1->name ? strlen(c1->name) : 0;
+-  l2 = c2->name ? strlen(c2->name) : 0;
++  size_t l1 = c1->path ? strlen(c1->path) : 0;
++  size_t l2 = c2->path ? strlen(c2->path) : 0;
+ 
+   if(l1 != l2)
+     return (l2 > l1) ? 1 : -1;
+-
+-  /* 4 - compare cookie creation time */
+-  return (c2->creationtime > c1->creationtime) ? 1 : -1;
++  return (c1->creationtime > c2->creationtime) -
++         (c1->creationtime < c2->creationtime);
+ }
+ 
+ /*
+@@ -1507,6 +1491,39 @@ static char *get_netscape_format(const struct Cookie *co)
      co->value ? co->value : "");
  }
  
@@ -3533,7 +3644,7 @@ index c3270da1cc..807f0ad6ae 100644
   * Store nghttp2 version info in this buffer.
 diff --git a/lib/impersonate.c b/lib/impersonate.c
 new file mode 100644
-index 0000000000..a0d252cb4b
+index 0000000000..4a91a71373
 --- /dev/null
 +++ b/lib/impersonate.c
 @@ -0,0 +1,2883 @@
@@ -4596,7 +4707,7 @@ index 0000000000..a0d252cb4b
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
++    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
@@ -4622,16 +4733,16 @@ index 0000000000..a0d252cb4b
 +      "sec-ch-ua: \"Not=A?Brand\";v=\"99\", \"Google Chrome\";v=\"151\", \"Chromium\";v=\"151\"",
 +      "sec-ch-ua-mobile: ?0",
 +      "sec-ch-ua-platform: \"Windows\"",
-+      "upgrade-insecure-requests: 1",
-+      "user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
-+      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-+      "sec-fetch-site: none",
-+      "sec-fetch-mode: navigate",
-+      "sec-fetch-user: ?1",
-+      "sec-fetch-dest: document",
-+      "accept-encoding: gzip, deflate, br, zstd",
-+      "accept-language: en-US,en;q=0.9",
-+      "priority: u=0, i",
++      "Upgrade-Insecure-Requests: 1",
++      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
++      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
++      "Sec-Fetch-Site: none",
++      "Sec-Fetch-Mode: navigate",
++      "Sec-Fetch-User: ?1",
++      "Sec-Fetch-Dest: document",
++      "Accept-Encoding: gzip, deflate, br, zstd",
++      "Accept-Language: en-US,en;q=0.9",
++      "Priority: u=0, i",
 +    },
 +    .http3_headers = {
 +      "sec-ch-ua: \"Not=A?Brand\";v=\"99\", \"Google Chrome\";v=\"151\", \"Chromium\";v=\"151\"",
@@ -4663,7 +4774,7 @@ index 0000000000..a0d252cb4b
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
++    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
@@ -4689,16 +4800,16 @@ index 0000000000..a0d252cb4b
 +      "sec-ch-ua: \"Not=A?Brand\";v=\"99\", \"Google Chrome\";v=\"151\", \"Chromium\";v=\"151\"",
 +      "sec-ch-ua-mobile: ?0",
 +      "sec-ch-ua-platform: \"macOS\"",
-+      "upgrade-insecure-requests: 1",
-+      "user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
-+      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-+      "sec-fetch-site: none",
-+      "sec-fetch-mode: navigate",
-+      "sec-fetch-user: ?1",
-+      "sec-fetch-dest: document",
-+      "accept-encoding: gzip, deflate, br, zstd",
-+      "accept-language: en-US,en;q=0.9",
-+      "priority: u=0, i",
++      "Upgrade-Insecure-Requests: 1",
++      "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36",
++      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
++      "Sec-Fetch-Site: none",
++      "Sec-Fetch-Mode: navigate",
++      "Sec-Fetch-User: ?1",
++      "Sec-Fetch-Dest: document",
++      "Accept-Encoding: gzip, deflate, br, zstd",
++      "Accept-Language: en-US,en;q=0.9",
++      "Priority: u=0, i",
 +    },
 +    .http3_headers = {
 +      "sec-ch-ua: \"Not=A?Brand\";v=\"99\", \"Google Chrome\";v=\"151\", \"Chromium\";v=\"151\"",
@@ -4731,7 +4842,7 @@ index 0000000000..a0d252cb4b
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cache-control,cookie",
++    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cache-control,cookie",
 +    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
@@ -4757,17 +4868,17 @@ index 0000000000..a0d252cb4b
 +      "sec-ch-ua: \"Chromium\";v=\"152\", \"Not?A_Brand\";v=\"24\", \"Google Chrome\";v=\"152\"",
 +      "sec-ch-ua-mobile: ?0",
 +      "sec-ch-ua-platform: \"Windows\"",
-+      "upgrade-insecure-requests: 1",
-+      "user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
-+      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-+      "sec-fetch-site: none",
-+      "sec-fetch-mode: navigate",
-+      "sec-fetch-user: ?1",
-+      "sec-fetch-dest: document",
-+      "accept-encoding: gzip, deflate, br, zstd",
-+      "accept-language: en-US,en;q=0.9",
-+      "priority: u=0, i",
-+      "cache-control: max-age=0",
++      "Upgrade-Insecure-Requests: 1",
++      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
++      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
++      "Sec-Fetch-Site: none",
++      "Sec-Fetch-Mode: navigate",
++      "Sec-Fetch-User: ?1",
++      "Sec-Fetch-Dest: document",
++      "Accept-Encoding: gzip, deflate, br, zstd",
++      "Accept-Language: en-US,en;q=0.9",
++      "Priority: u=0, i",
++      "Cache-Control: max-age=0",
 +    },
 +    .http3_headers = {
 +      "sec-ch-ua: \"Chromium\";v=\"152\", \"Not?A_Brand\";v=\"24\", \"Google Chrome\";v=\"152\"",
@@ -4798,7 +4909,7 @@ index 0000000000..a0d252cb4b
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cache-control,cookie",
++    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cache-control,cookie",
 +    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
@@ -4824,17 +4935,17 @@ index 0000000000..a0d252cb4b
 +      "sec-ch-ua: \"Chromium\";v=\"152\", \"Not?A_Brand\";v=\"24\", \"Google Chrome\";v=\"152\"",
 +      "sec-ch-ua-mobile: ?0",
 +      "sec-ch-ua-platform: \"macOS\"",
-+      "upgrade-insecure-requests: 1",
-+      "user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
-+      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
-+      "sec-fetch-site: none",
-+      "sec-fetch-mode: navigate",
-+      "sec-fetch-user: ?1",
-+      "sec-fetch-dest: document",
-+      "accept-encoding: gzip, deflate, br, zstd",
-+      "accept-language: en-US,en;q=0.9",
-+      "priority: u=0, i",
-+      "cache-control: max-age=0",
++      "Upgrade-Insecure-Requests: 1",
++      "User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
++      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
++      "Sec-Fetch-Site: none",
++      "Sec-Fetch-Mode: navigate",
++      "Sec-Fetch-User: ?1",
++      "Sec-Fetch-Dest: document",
++      "Accept-Encoding: gzip, deflate, br, zstd",
++      "Accept-Language: en-US,en;q=0.9",
++      "Priority: u=0, i",
++      "Cache-Control: max-age=0",
 +    },
 +    .http3_headers = {
 +      "sec-ch-ua: \"Chromium\";v=\"152\", \"Not?A_Brand\";v=\"24\", \"Google Chrome\";v=\"152\"",
@@ -5364,15 +5475,15 @@ index 0000000000..a0d252cb4b
 +    .http2_stream_weight = 22,
 +    .http2_stream_exclusive = 0,
 +    .http_headers = {
-+      "user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
-+      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-+      "accept-language: en-US,en;q=0.9",
-+      "accept-encoding: gzip, deflate, br, zstd",
-+      "sec-fetch-dest: empty",
-+      "sec-fetch-mode: cors",
-+      "sec-fetch-site: same-origin",
-+      "priority: u=4",
-+      "te: trailers",
++      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0",
++      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
++      "Accept-Language: en-US,en;q=0.9",
++      "Accept-Encoding: gzip, deflate, br, zstd",
++      "Sec-Fetch-Dest: empty",
++      "Sec-Fetch-Mode: cors",
++      "Sec-Fetch-Site: same-origin",
++      "Priority: u=4",
++      "TE: trailers",
 +    },
 +  },
 +  {
@@ -5406,17 +5517,17 @@ index 0000000000..a0d252cb4b
 +    .http2_stream_weight = 42,
 +    .http2_stream_exclusive = 0,
 +    .http_headers = {
-+      "user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:154.0) Gecko/20100101 Firefox/154.0",
-+      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-+      "accept-language: en-US,en;q=0.9",
-+      "accept-encoding: gzip, deflate, br, zstd",
-+      "upgrade-insecure-requests: 1",
-+      "sec-fetch-dest: document",
-+      "sec-fetch-mode: navigate",
-+      "sec-fetch-site: same-origin",
-+      "sec-fetch-user: ?1",
-+      "priority: u=0, i",
-+      "te: trailers",
++      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:154.0) Gecko/20100101 Firefox/154.0",
++      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
++      "Accept-Language: en-US,en;q=0.9",
++      "Accept-Encoding: gzip, deflate, br, zstd",
++      "Upgrade-Insecure-Requests: 1",
++      "Sec-Fetch-Dest: document",
++      "Sec-Fetch-Mode: navigate",
++      "Sec-Fetch-Site: same-origin",
++      "Sec-Fetch-User: ?1",
++      "Priority: u=0, i",
++      "TE: trailers",
 +    },
 +  },
 +  {
@@ -5451,15 +5562,15 @@ index 0000000000..a0d252cb4b
 +    .http2_stream_weight = 22,
 +    .http2_stream_exclusive = 0,
 +    .http_headers = {
-+      "user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:155.0) Gecko/20100101 Firefox/155.0",
-+      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-+      "accept-language: en-US,en;q=0.9",
-+      "accept-encoding: gzip, deflate, br, zstd",
-+      "sec-fetch-dest: empty",
-+      "sec-fetch-mode: cors",
-+      "sec-fetch-site: same-origin",
-+      "priority: u=4",
-+      "te: trailers",
++      "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:155.0) Gecko/20100101 Firefox/155.0",
++      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
++      "Accept-Language: en-US,en;q=0.9",
++      "Accept-Encoding: gzip, deflate, br, zstd",
++      "Sec-Fetch-Dest: empty",
++      "Sec-Fetch-Mode: cors",
++      "Sec-Fetch-Site: same-origin",
++      "Priority: u=4",
++      "TE: trailers",
 +    },
 +  },
 +  {
@@ -8278,7 +8389,7 @@ index ec796e87ba..0199bbb106 100644
    DEBUGASSERT(i <= VERSION_PARTS);
  
 diff --git a/lib/vquic/cf-ngtcp2-cmn.c b/lib/vquic/cf-ngtcp2-cmn.c
-index 12a4d2b06b..5755012dfd 100644
+index 12a4d2b06b..62d14da10f 100644
 --- a/lib/vquic/cf-ngtcp2-cmn.c
 +++ b/lib/vquic/cf-ngtcp2-cmn.c
 @@ -62,6 +62,8 @@
@@ -8319,7 +8430,7 @@ index 12a4d2b06b..5755012dfd 100644
      Curl_u32_ptrset_clear(&ctx->streams);
      Curl_ssl_peer_cleanup(&ctx->ssl_peer);
      curlx_safefree(ctx->tunnel_inbuf);
-@@ -226,12 +231,733 @@ static void qlog_callback(void *user_data, uint32_t flags,
+@@ -226,12 +231,740 @@ static void qlog_callback(void *user_data, uint32_t flags,
    }
  }
  
@@ -8993,7 +9104,14 @@ index 12a4d2b06b..5755012dfd 100644
 +      unsigned char *bytes;
 +      size_t j;
 +
-+      if((hex_len == 0) || (hex_len % 2 != 0)) {
++      /* An empty hex value is a zero-length transport parameter. */
++      if(!hex_len) {
++        result = quic_raw_append_param_bytes(raw, id, NULL, 0);
++        if(result)
++          goto out;
++        continue;
++      }
++      if(hex_len % 2 != 0) {
 +        failf(data, "QUIC transport param %" PRIu64
 +              " has invalid hex value", (uint64_t)id);
 +        result = CURLE_BAD_FUNCTION_ARGUMENT;
@@ -9056,7 +9174,7 @@ index 12a4d2b06b..5755012dfd 100644
  
    ngtcp2_settings_default(s);
    ngtcp2_transport_params_default(t);
-@@ -247,6 +973,18 @@ static void quic_settings(struct cf_ngtcp2_ctx *ctx,
+@@ -247,6 +980,18 @@ static void quic_settings(struct cf_ngtcp2_ctx *ctx,
    s->max_window = H3_CONN_WINDOW_SIZE_MAX;
    s->max_stream_window = 0; /* disable ngtcp2 auto-tuning of window */
    s->no_pmtud = FALSE;
@@ -9075,7 +9193,7 @@ index 12a4d2b06b..5755012dfd 100644
  #ifdef NGTCP2_SETTINGS_V3
    /* try ten times the ngtcp2 defaults here for problems with Caddy */
    s->glitch_ratelim_burst = 1000 * 10;
-@@ -262,6 +1000,10 @@ static void quic_settings(struct cf_ngtcp2_ctx *ctx,
+@@ -262,6 +1007,10 @@ static void quic_settings(struct cf_ngtcp2_ctx *ctx,
    if(ctx->qlogfd != -1) {
      s->qlog_write = qlog_callback;
    }
@@ -9086,7 +9204,7 @@ index 12a4d2b06b..5755012dfd 100644
  }
  
  #if defined(_MSC_VER) && defined(_DLL)
-@@ -992,31 +1734,60 @@ static CURLcode cf_connect_start(struct Curl_cfilter *cf,
+@@ -992,31 +1741,60 @@ static CURLcode cf_connect_start(struct Curl_cfilter *cf,
    int rc;
    int rv;
    CURLcode result;
@@ -9157,7 +9275,7 @@ index 12a4d2b06b..5755012dfd 100644
      /* No direct socket - must be tunneled QUIC (CONNECT-UDP through proxy) */
      ctx->q.sockfd = CURL_SOCKET_BAD;
    }
-@@ -1035,6 +1806,7 @@ static CURLcode cf_connect_start(struct Curl_cfilter *cf,
+@@ -1035,6 +1813,7 @@ static CURLcode cf_connect_start(struct Curl_cfilter *cf,
      ngtcp2_addr_init(&ctx->connected_path.remote,
                       &sockaddr->curl_sa_addr, (socklen_t)sockaddr->addrlen);
    }
@@ -9165,7 +9283,7 @@ index 12a4d2b06b..5755012dfd 100644
    else {
      /* Tunneled QUIC (e.g. CONNECT-UDP): get remote address
         from the connected filter below */
-@@ -1080,7 +1852,20 @@ static CURLcode cf_connect_start(struct Curl_cfilter *cf,
+@@ -1080,7 +1859,20 @@ static CURLcode cf_connect_start(struct Curl_cfilter *cf,
    ctx->conn_ref.get_conn = get_conn;
    ctx->conn_ref.user_data = cf;
  
@@ -9187,7 +9305,7 @@ index 12a4d2b06b..5755012dfd 100644
                                 &ctx->ssl_peer, &ALPN_SPEC_H3,
                                 cf_ngtcp2_tls_ctx_setup, &ctx->tls,
                                 &ctx->conn_ref,
-@@ -1227,7 +2012,7 @@ out:
+@@ -1227,7 +2019,7 @@ out:
        /* Direct UDP socket - get IP info for error reporting */
        struct ip_quadruple ip;
  
@@ -9196,7 +9314,7 @@ index 12a4d2b06b..5755012dfd 100644
          infof(data, "QUIC connect to %s port %u failed: %s",
                ip.remote_ip, ip.remote_port, curl_easy_strerror(result));
      }
-@@ -1859,14 +2644,34 @@ CURLcode Curl_cf_ngtcp2_cmn_set_expiry(struct Curl_cfilter *cf,
+@@ -1859,14 +2651,34 @@ CURLcode Curl_cf_ngtcp2_cmn_set_expiry(struct Curl_cfilter *cf,
    return CURLE_OK;
  }
  
@@ -9235,7 +9353,7 @@ index 12a4d2b06b..5755012dfd 100644
     *
     * Some servers use this as a keep-alive timer at a rather low
     * value. We are doing HTTP/3 here and waiting for the response
-@@ -1876,10 +2681,10 @@ static void cf_ngtcp2_setup_keep_alive(struct Curl_cfilter *cf,
+@@ -1876,10 +2688,10 @@ static void cf_ngtcp2_setup_keep_alive(struct Curl_cfilter *cf,
    if(!ctx->qconn)
      return;
  
@@ -9249,7 +9367,7 @@ index 12a4d2b06b..5755012dfd 100644
    }
    else if(!Curl_u32_ptrset_count(&ctx->streams)) {
      ngtcp2_conn_set_keep_alive_timeout(ctx->qconn, UINT64_MAX);
-@@ -1887,11 +2692,11 @@ static void cf_ngtcp2_setup_keep_alive(struct Curl_cfilter *cf,
+@@ -1887,11 +2699,11 @@ static void cf_ngtcp2_setup_keep_alive(struct Curl_cfilter *cf,
    }
    else {
      ngtcp2_duration keep_ns;
@@ -9264,7 +9382,7 @@ index 12a4d2b06b..5755012dfd 100644
                  (keep_ns / NGTCP2_MILLISECONDS));
    }
  }
-@@ -1984,7 +2789,10 @@ bool Curl_cf_ngtcp2_cmn_conn_is_alive(struct Curl_cfilter *cf,
+@@ -1984,7 +2796,10 @@ bool Curl_cf_ngtcp2_cmn_conn_is_alive(struct Curl_cfilter *cf,
  {
    struct cf_ngtcp2_ctx *ctx = cf->ctx;
    bool alive = FALSE;
@@ -9276,7 +9394,7 @@ index 12a4d2b06b..5755012dfd 100644
    struct cf_call_data save;
  
    CF_DATA_SAVE(save, cf, data);
-@@ -1992,18 +2800,19 @@ bool Curl_cf_ngtcp2_cmn_conn_is_alive(struct Curl_cfilter *cf,
+@@ -1992,18 +2807,19 @@ bool Curl_cf_ngtcp2_cmn_conn_is_alive(struct Curl_cfilter *cf,
    if(!ctx->qconn || ctx->shutdown_started)
      goto out;
  
@@ -9307,7 +9425,7 @@ index 12a4d2b06b..5755012dfd 100644
    }
  
    if(!cf->next || !cf->next->cft->is_alive(cf->next, data, input_pending))
-@@ -2020,6 +2829,11 @@ bool Curl_cf_ngtcp2_cmn_conn_is_alive(struct Curl_cfilter *cf,
+@@ -2020,6 +2836,11 @@ bool Curl_cf_ngtcp2_cmn_conn_is_alive(struct Curl_cfilter *cf,
      CURL_TRC_CF(data, cf, "is_alive, progress ingress -> %d", (int)result);
      alive = result ? FALSE : TRUE;
    }

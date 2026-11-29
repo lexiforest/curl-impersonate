@@ -36,10 +36,10 @@ set(NGTCP2_VERSION "1.20.0")
 set(NGTCP2_URL_HASH "SHA256=871ec97ad86803cf312901b0c393b0ee70163e25a87c9b2894d1234341ce4e97")
 set(NGHTTP3_VERSION "1.15.0")
 set(NGHTTP3_URL_HASH "SHA256=c6c491a52804814098e446630e6efc459afc0d3da7952ffe6cbdc0b3f99b2b62")
-set(ZLIB_VERSION "1.3.2")
-set(ZLIB_URL_HASH "SHA256=bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16")
-set(ZSTD_VERSION "1.5.7")
-set(ZSTD_URL_HASH "SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3")
+set(ZLIB_VERSION "1.4")
+set(ZLIB_URL_HASH "SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584")
+set(ZSTD_VERSION "1.6.0")
+set(ZSTD_URL_HASH "SHA256=2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8")
 set(CARES_VERSION "1.34.9")
 set(CARES_URL_HASH "SHA256=9364b70a12eb59a06830fb488d9357f90100dff0d98b23ea3593a183d43e6f2f")
 set(CURL_VERSION "curl-8_23_0")
@@ -470,7 +470,13 @@ if(USE_LIBIDN2)
 endif()
 
 # curl
-set(_curl_use_pkgconfig_flag -DCURL_USE_PKGCONFIG=OFF)
+# FindOpenSSL queries pkg-config independently of CURL_USE_PKGCONFIG. Keep the
+# module available for older CMake versions, but restrict it to staged metadata.
+set(_curl_use_pkgconfig_flag
+  -DCURL_USE_PKGCONFIG=OFF
+  -DCMAKE_DISABLE_FIND_PACKAGE_PkgConfig=OFF
+  -DPKG_CONFIG_USE_CMAKE_PREFIX_PATH=OFF
+)
 set(_curl_clean_env)
 if(NOT WIN32)
   list(APPEND _curl_clean_env
@@ -479,6 +485,7 @@ if(NOT WIN32)
     "CPLUS_INCLUDE_PATH="
     "LIBRARY_PATH="
     "PKG_CONFIG_PATH="
+    "PKG_CONFIG_LIBDIR=${DEPS_INSTALL_DIR}/lib/pkgconfig"
   )
 endif()
 
@@ -537,7 +544,7 @@ endif()
 
 if(MSVC OR (CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"
     OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"))
-  set(_curl_zlib_library "${DEPS_INSTALL_DIR}/lib/zs.lib")
+  set(_curl_zlib_library "${DEPS_INSTALL_DIR}/lib/libzs.lib")
   set(_curl_zstd_library "${DEPS_INSTALL_DIR}/lib/zstd_static.lib")
 elseif(MINGW)
   set(_curl_zlib_library "${DEPS_INSTALL_DIR}/lib/libzs.a")
@@ -647,6 +654,8 @@ ExternalProject_Add(curl
     ${CMAKE_COMMAND} -E env
       ${_curl_clean_env}
     ${CMAKE_COMMAND}
+      # Remove host OpenSSL metadata cached by earlier configurations.
+      -U_OPENSSL_*
       -DCMAKE_BUILD_TYPE=Release
       ${_shadow_avoid_cmake_args}
       -DCMAKE_INSTALL_PREFIX=${CMAKE_INSTALL_PREFIX}
