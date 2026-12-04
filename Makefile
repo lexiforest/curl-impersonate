@@ -66,3 +66,7 @@ clean:
 distclean:
 	rm -rf $(BUILD_DIR)
 .PHONY: distclean
+
+typecheck:
+	python -m mypy --config-file tests/mypy.ini tests/test_impersonate.py tests/conftest.py tests/check_install.py
+.PHONY: typecheck

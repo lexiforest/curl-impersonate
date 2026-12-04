@@ -3,3 +3,5 @@ pytest
 pytest-asyncio
 websockets>=15,<16
 th1 @ git+https://github.com/lexiforest/th1.git@main
+mypy>=1.10,<2
+types-PyYAML
