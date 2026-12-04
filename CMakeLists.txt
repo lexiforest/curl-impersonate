@@ -126,20 +126,7 @@ set(DEPS_SRC_DIR "${CMAKE_BINARY_DIR}/deps/src")
 set(DEPS_BUILD_DIR "${CMAKE_BINARY_DIR}/deps/build")
 set(DEPS_INSTALL_DIR "${CMAKE_BINARY_DIR}/deps/install")
 
-if(WIN32)
-  find_program(PATCH_EXE patch
-    HINTS
-      "$ENV{ProgramFiles}/Git/usr/bin"
-      "$ENV{ProgramW6432}/Git/usr/bin"
-      "C:/Program Files/Git/usr/bin"
-      "C:/Program Files (x86)/Git/usr/bin"
-  )
-else()
-  find_program(PATCH_EXE NAMES gpatch patch)
-endif()
-if(NOT PATCH_EXE)
-  set(PATCH_EXE patch)
-endif()
+find_package(Patch REQUIRED)
 
 function(_invalidate_external_project project reason)
   message(STATUS "${reason}; invalidating the ${project} external project")
@@ -301,7 +288,7 @@ ExternalProject_Add(brotli
   SOURCE_DIR "${DEPS_SRC_DIR}/brotli"
   BINARY_DIR "${DEPS_BUILD_DIR}/brotli"
   INSTALL_DIR "${DEPS_INSTALL_DIR}"
-  PATCH_COMMAND ${PATCH_EXE} -p1 -i "${_brotli_patch_file}"
+  PATCH_COMMAND Patch::patch -p1 -i "${_brotli_patch_file}"
   CMAKE_ARGS
     ${_common_cmake_args}
     -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
@@ -347,7 +334,7 @@ ExternalProject_Add(boringssl
   URL_HASH "${BORINGSSL_URL_HASH}"
   SOURCE_DIR "${DEPS_SRC_DIR}/boringssl"
   BINARY_DIR "${DEPS_BUILD_DIR}/boringssl"
-  PATCH_COMMAND ${PATCH_EXE} -p1 -i "${_boringssl_patch_file}"
+  PATCH_COMMAND Patch::patch -p1 -i "${_boringssl_patch_file}"
   CMAKE_ARGS ${_boringssl_cmake_args}
   BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target ssl crypto --parallel ${SUBJOBS}
   INSTALL_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --config Release --target install --parallel ${SUBJOBS}
@@ -401,7 +388,7 @@ ExternalProject_Add(nghttp3
   SOURCE_DIR "${DEPS_SRC_DIR}/nghttp3"
   BINARY_DIR "${DEPS_BUILD_DIR}/nghttp3"
   INSTALL_DIR "${DEPS_INSTALL_DIR}"
-  PATCH_COMMAND ${PATCH_EXE} -p1 -i "${_nghttp3_patch_file}"
+  PATCH_COMMAND Patch::patch -p1 -i "${_nghttp3_patch_file}"
   CMAKE_ARGS
     ${_common_cmake_args}
     ${_shadow_avoid_cmake_args}
@@ -434,7 +421,7 @@ ExternalProject_Add(ngtcp2
   SOURCE_DIR "${DEPS_SRC_DIR}/ngtcp2"
   BINARY_DIR "${DEPS_BUILD_DIR}/ngtcp2"
   INSTALL_DIR "${DEPS_INSTALL_DIR}"
-  PATCH_COMMAND ${PATCH_EXE} -p1 -i "${_ngtcp2_patch_file}"
+  PATCH_COMMAND Patch::patch -p1 -i "${_ngtcp2_patch_file}"
   DEPENDS boringssl
   CMAKE_ARGS
     ${_common_cmake_args}
@@ -648,7 +635,7 @@ ExternalProject_Add(curl
   SOURCE_DIR "${DEPS_SRC_DIR}/curl"
   BINARY_DIR "${DEPS_BUILD_DIR}/curl"
   INSTALL_DIR "${CMAKE_INSTALL_PREFIX}"
-  PATCH_COMMAND ${PATCH_EXE} -p1 -i "${_curl_patch_file}"
+  PATCH_COMMAND Patch::patch -p1 -i "${_curl_patch_file}"
   DEPENDS ${_curl_deps}
   CONFIGURE_COMMAND
     ${CMAKE_COMMAND} -E env
