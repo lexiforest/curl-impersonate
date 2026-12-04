@@ -1,0 +1,11 @@
+prefix=${pcfiledir}/../..
+exec_prefix=${prefix}
+libdir=@_shared_pc_libdir@
+includedir=@_shared_pc_includedir@
+
+Name: libcurl-impersonate
+Description: curl with browser TLS and HTTP fingerprints
+URL: https://github.com/lexiforest/curl-impersonate
+Version: @CURL_IMPERSONATE_VERSION@
+Libs: -L${libdir} -lcurl-impersonate
+Cflags: -I${includedir}
