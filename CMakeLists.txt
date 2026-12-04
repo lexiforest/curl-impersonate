@@ -757,6 +757,11 @@ else()
       PATTERN "libcurl-impersonate*.dylib*"
   )
 endif()
+# CMake's target install rules cannot strip artifacts copied from the curl sub-build.
+if(NOT WIN32 AND NOT APPLE)
+  configure_file(cmake/StripInstalledCurl.cmake.in StripInstalledCurl.cmake @ONLY)
+  install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/StripInstalledCurl.cmake")
+endif()
 install(
   DIRECTORY "${DEPS_SRC_DIR}/curl/include/curl"
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
