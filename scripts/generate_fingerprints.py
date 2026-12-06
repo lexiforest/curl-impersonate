@@ -158,6 +158,18 @@ def preset_headers(fp, limit):
     return headers(values, fp.get("header_order"), limit, name_overrides=names)
 
 
+def tls_grease_sigalgs_enabled(fp):
+    """Honor captured overrides, otherwise use Chrome's versioned default."""
+    if "tls_grease_sigalgs" in fp:
+        return fp["tls_grease_sigalgs"]
+    # Chromium CL 8027270 enabled kTlsGreaseSigalgs by default in M152.
+    # https://chromium-review.googlesource.com/c/chromium/src/+/8027270
+    version = str(fp.get("client_version", ""))
+    return (fp.get("client", "").lower() == "chrome"
+            and re.fullmatch(r"\d+(?:\.\d+)*", version) is not None
+            and int(version.split(".")[0]) >= 152)
+
+
 def render_preset(profile, target, limit):
     fp = profile["fingerprint"]
     fields = {"target": target, "alias": target}
@@ -224,6 +236,9 @@ def render_preset(profile, target, limit):
             if key == "tls_extension_order" and fp.get("tls_permute_extensions"):
                 value = None
             emit(key, value)
+    grease_sigalgs = tls_grease_sigalgs_enabled(fp)
+    if grease_sigalgs or "tls_grease_sigalgs" in fp:
+        emit("tls_grease_sigalgs", grease_sigalgs)
     for suffix in ("weight", "exclusive"):
         key = f"http2_stream_{suffix}"
         value = fp.get(key)
@@ -304,6 +319,11 @@ def render_tls_signature(fp):
                 extensions[extension][field] = values
             elif values:
                 raise ValueError(f"{source} requires {extension} in tls_extension_order")
+    if tls_grease_sigalgs_enabled(fp):
+        if "signature_algorithms" not in extensions or "tls_signature_hashes" not in fp:
+            raise ValueError("tls_grease_sigalgs requires signature_algorithms and tls_signature_hashes")
+        # th1 normalizes the leading GREASE signature algorithm to -1.
+        extensions["signature_algorithms"]["sig_hash_algs"].insert(0, -1)
     if "tls_grease" in fp:
         # The option records presence, not GREASE count, position or payload.
         signature["grease"] = fp["tls_grease"]

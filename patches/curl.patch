@@ -3657,10 +3657,10 @@ index c3270da1cc..807f0ad6ae 100644
   * Store nghttp2 version info in this buffer.
 diff --git a/lib/impersonate.c b/lib/impersonate.c
 new file mode 100644
-index 0000000000..200344fd94
+index 0000000000..e923e9b3d4
 --- /dev/null
 +++ b/lib/impersonate.c
-@@ -0,0 +1,2956 @@
+@@ -0,0 +1,2957 @@
 +#include "curl_setup.h"
 +#include <curl/curl.h>
 +#include "impersonate.h"
@@ -5013,6 +5013,7 @@ index 0000000000..200344fd94
 +    .quic_transport_parameters = "5:6291456;8:100;7:6291456;4:15728640;17:1@GREASE,1;15:AUTO;3:1472;6:6291456;12584:0x4f524947;9:103;GREASE;1:30000;32:65536",
 +    .split_cookies = true,
 +    .form_boundary = "webkit",
++    .tls_grease_sigalgs = true,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {

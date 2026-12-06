@@ -19,6 +19,13 @@ for these partial expectations and uses th1's `TLSClientHelloSignature` for
 full captures. HTTP/3 comparisons also run through the local helper in
 `test_impersonate.py`.
 
+`tls_grease_sigalgs` is separate from general TLS GREASE. When enabled, the
+generator prepends th1's normalized GREASE value (`-1`) to `sig_hash_algs`.
+When the input omits this option, Chrome 152 and newer default to enabled,
+matching Chromium; explicit `true` or `false` values take precedence.
+The comparison checks its presence and the complete algorithm order. This
+option applies to TCP TLS only; HTTP/3 expectations are unchanged.
+
 Run the generator's offline regression tests with:
 
 ```sh
@@ -41,11 +48,12 @@ This simply runs `pytest` in the container. You can pass additional flags to `py
 
 ### Windows fingerprint smoke test
 
-The Windows build workflow checks the Chrome 152 TLS ClientHello on x86_64,
-i686, and ARM64 against `signatures/chrome152.yaml`. It captures the TLS record
-with a loopback socket, so it needs no packet sniffer, administrator privileges,
-or external service. This smoke test covers TLS only; the full Linux suite
-continues to check HTTP/2 and HTTP/3 as well.
+The Windows build workflow checks both Chrome 152 profiles' TLS ClientHello on
+x86_64, i686, and ARM64 against `signatures/chrome152.yaml` and
+`signatures/chrome152_macos.yaml`. It captures the TLS record with a loopback
+socket, so it needs no packet sniffer, administrator privileges, or external
+service. This smoke test covers TLS only; the full Linux suite continues to
+check HTTP/2 and HTTP/3 as well.
 
 Run it against an installed build on any supported platform:
 

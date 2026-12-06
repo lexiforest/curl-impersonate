@@ -37,6 +37,14 @@ The fingerprint includes fields such as ``client``, ``client_version``,
 ``http2_settings``, ``http2_pseudo_headers_order``, and ``headers``. Optional
 fields describe TLS extensions, header ordering, HTTP/3, and QUIC.
 
+When ``tls_grease_sigalgs`` is absent, the generator enables it for Chrome 152
+and newer, matching Chromium's default-enabled ``kTlsGreaseSigalgs`` feature
+(`Chromium CL 8027270 <https://chromium-review.googlesource.com/c/chromium/src/+/8027270>`_).
+An explicit ``true`` or ``false`` overrides this default. Both the C preset and
+TCP TLS signature expectation use the same value; HTTP/3 is unaffected.
+Other clients and older or unknown Chrome versions require an explicit option
+to enable signature-algorithm GREASE.
+
 The generator consumes structured fingerprint options, not packet captures.
 A profile may additionally supply ``signature.tls_client_hello`` or
 ``signature.http3`` to preserve explicit signature captures.

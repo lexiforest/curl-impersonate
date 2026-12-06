@@ -29,6 +29,7 @@ extended list as an API on `impersonate.pro <https://impersonate.pro>`_. See :do
    "Chrome", "151", "macOS 26.0", "``chrome151_macos``", "``curl_chrome151_macos``", "Yes"
    "Chrome", "152", "Windows 10", "``chrome152``", "``curl_chrome152``", "Yes"
    "Chrome", "152", "macOS 26.0", "``chrome152_macos``", "``curl_chrome152_macos``", "Yes"
+   "Chrome", "154", "macOS 26.0", "``chrome154``", "``curl_chrome154``", "Yes"
    "Chrome", "99", "Android 12", "``chrome99_android``", "``curl_chrome99_android``", ""
    "Chrome", "131", "Android 14", "``chrome131_android``", "``curl_chrome131_android``", ""
    "Edge", "99", "Windows 10", "``edge99``", "``curl_edge99``", ""
@@ -59,8 +60,9 @@ Notes:
 
 1. Select the browser version and OS you need. Chrome 151 and 152 have separate
    Windows targets (``chrome151``, ``chrome152``) and macOS targets
-   (``chrome151_macos``, ``chrome152_macos``). Headers can differ between profiles
-   and between HTTP/2 and HTTP/3.
+   (``chrome151_macos``, ``chrome152_macos``). The ``chrome154`` target uses the
+   macOS 26.0 profile. Headers can differ between profiles and between HTTP/2
+   and HTTP/3.
 2. The original Safari fingerprints in the upstream fork are not correct. See
    `Issue #215 <https://github.com/lwthiker/curl-impersonate/issues/215>`_.
 3. The version postfix ``-a`` in names such as ``chrome133a`` means the profile is an

@@ -86,6 +86,7 @@ signature:
     - type: renegotiation_info
     - type: signature_algorithms
       sig_hash_algs:
+      - -1
       - 2308
       - 2309
       - 2310

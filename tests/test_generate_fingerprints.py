@@ -92,6 +92,74 @@ def test_partial_tls_matches_capture(profile, tls_capture):
         _assert_partial_tls_signature(actual, expected, False)
 
 
+@pytest.mark.parametrize("client,version", [("example", "1"), ("chrome", "151"), ("chrome", "154")])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_tls_grease_sigalgs(profile, tls_capture, enabled, client, version):
+    fp = profile["fingerprint"]
+    fp.update(client=client, client_version=version,
+              http_version="v2", tls_version="1.2", tls_grease_sigalgs=enabled)
+    preset = generator.render_preset(profile, "example", 32)
+    assert f".tls_grease_sigalgs = {str(enabled).lower()}," in preset
+    expected = generator.render_tls_signature(fp)
+    extension = tls_capture["extensions"][1]
+    if enabled:
+        extension["sig_hash_algs"].insert(0, -1)
+        extension["length"] += 2
+    _assert_partial_tls_signature(
+        TLSClientHelloSignature.from_dict(tls_capture), expected, True,
+    )
+    # Presence is profile-specific, even when general TLS GREASE is enabled.
+    if enabled:
+        extension["sig_hash_algs"].pop(0)
+    else:
+        extension["sig_hash_algs"].insert(0, -1)
+    with pytest.raises(AssertionError, match="signature_algorithms.sig_hash_algs"):
+        _assert_partial_tls_signature(
+            TLSClientHelloSignature.from_dict(tls_capture), expected, True,
+        )
+
+
+@pytest.mark.parametrize("client,version,enabled", [
+    ("chrome", "151", False),
+    ("chrome", "151.0.7900.0", False),
+    ("chrome", "152", True),
+    ("chrome", "153", True),
+    ("chrome", "154.0.8037.0", True),
+    ("Chrome", 154, True),
+    ("chrome", "158", True),
+    ("chrome", "", False),
+    ("chrome", "unknown", False),
+    ("chrome", None, False),
+    ("firefox", "154", False),
+    ("safari", "27", False),
+    ("example", "154", False),
+])
+def test_tls_grease_sigalgs_browser_default(profile, client, version, enabled):
+    fp = profile["fingerprint"]
+    fp.update(client=client, client_version=version,
+              http_version="v2", tls_version="1.2")
+    original = copy.deepcopy(profile)
+    preset = generator.render_preset(profile, "custom_alias", 32)
+    signature = generator.render_signature(profile, "custom_alias", 32)["signature"]
+    extension = next(ext for ext in signature["tls_client_hello"]["extensions"]
+                     if ext["type"] == "signature_algorithms")
+    assert (".tls_grease_sigalgs = true," in preset) == enabled
+    assert extension["sig_hash_algs"] == ([-1] if enabled else []) + [1027, 2052]
+    assert signature["http3"] == generator.render_http3_signature(original["fingerprint"], 32)
+    assert profile == original
+
+
+@pytest.mark.parametrize("missing", ["extension", "hashes"])
+def test_tls_grease_sigalgs_requires_algorithms(profile, missing):
+    fp = profile["fingerprint"]
+    fp["tls_grease_sigalgs"] = True
+    del fp["tls_signature_hashes"]
+    if missing == "extension":
+        fp["tls_extension_order"] = "10-27"
+    with pytest.raises(ValueError, match="tls_grease_sigalgs requires"):
+        generator.render_tls_signature(fp)
+
+
 @pytest.mark.parametrize("field", ["ciphers", "groups", "signatures", "compression"])
 def test_tls_mismatch_is_rejected(profile, tls_capture, field):
     if field == "ciphers":

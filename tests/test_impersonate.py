@@ -345,11 +345,11 @@ def _assert_partial_tls_signature(
             )
 
 
+@pytest.mark.parametrize("profile", ["chrome152", "chrome152_macos"])
 def test_tls_client_hello_smoke(
-    pytestconfig: pytest.Config, browser_signatures: BrowserSignatures
+    pytestconfig: pytest.Config, browser_signatures: BrowserSignatures, profile: str
 ) -> None:
-    """Check one recent profile over loopback without a packet sniffer."""
-    profile = "chrome152"
+    """Check recent profiles over loopback without a packet sniffer."""
     binary = "curl-impersonate.exe" if sys.platform == "win32" else "curl-impersonate"
     curl_binary = pathlib.Path(pytestconfig.getoption("install_dir")) / "bin" / binary
     expected = browser_signatures[profile]["signature"]

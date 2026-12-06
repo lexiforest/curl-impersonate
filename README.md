@@ -102,6 +102,7 @@ The following browsers can be impersonated. For details about browser profiles, 
 | ![Chrome](https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_24x24.png "Chrome") | 151 | macOS 26.0 | `chrome151_macos` | [curl_chrome151_macos](bin/curl_chrome151_macos) | ✅ |
 | ![Chrome](https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_24x24.png "Chrome") | 152 | Windows 10 | `chrome152` | [curl_chrome152](bin/curl_chrome152) | ✅ |
 | ![Chrome](https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_24x24.png "Chrome") | 152 | macOS 26.0 | `chrome152_macos` | [curl_chrome152_macos](bin/curl_chrome152_macos) | ✅ |
+| ![Chrome](https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_24x24.png "Chrome") | 154 | macOS 26.0 | `chrome154` | [curl_chrome154](bin/curl_chrome154) | ✅ |
 | ![Chrome](https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_24x24.png "Chrome") | 99 | Android 12 | `chrome99_android` | [curl_chrome99_android](bin/curl_chrome99_android) |
 | ![Chrome](https://raw.githubusercontent.com/alrra/browser-logos/main/src/chrome/chrome_24x24.png "Chrome") | 131 | Android 14 | `chrome131_android` | [curl_chrome131_android](bin/curl_chrome131_android) |
 | ![Edge](https://raw.githubusercontent.com/alrra/browser-logos/main/src/edge/edge_24x24.png "Edge") | 99 | Windows 10 | `edge99` | [curl_edge99](bin/curl_edge99) |
@@ -133,8 +134,8 @@ Notes:
 
 1. Use the profile for the browser version and OS you need. Chrome 151 and 152 have
    separate Windows targets (`chrome151`, `chrome152`) and macOS targets
-   (`chrome151_macos`, `chrome152_macos`). Headers can differ between profiles and
-   between HTTP/2 and HTTP/3.
+   (`chrome151_macos`, `chrome152_macos`). The `chrome154` target uses the macOS
+   26.0 profile. Headers can differ between profiles and between HTTP/2 and HTTP/3.
 2. The original Safari fingerprints in the upstream fork are [not correct](https://github.com/lwthiker/curl-impersonate/issues/215).
 3. The version postfix `-a`(e.g. `chrome133a`) means that this is an alternative version, i.e. the fingerprint has not been officially updated by browser, but has been observed because of A/B testing.
 4. The H3 column marks profiles with dedicated HTTP/3 fingerprints. HTTP/3 support

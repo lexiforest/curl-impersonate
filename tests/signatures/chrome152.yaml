@@ -66,6 +66,7 @@ signature:
     extensions:
     - type: signature_algorithms
       sig_hash_algs:
+      - -1 # GREASE (normalized by th1)
       - 2308
       - 2309
       - 2310
