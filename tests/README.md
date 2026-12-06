@@ -19,6 +19,12 @@ for these partial expectations and uses th1's `TLSClientHelloSignature` for
 full captures. HTTP/3 comparisons also run through the local helper in
 `test_impersonate.py`.
 
+Option-derived HTTP/3 checks compare normalized Perk values. For QUIC
+`version_information` (IDs 17 and 16741339), available-version order is
+normalized, matching the endpoint. The chosen version, advertised versions,
+GREASE presence, and duplicate counts must still match. Explicit captured
+`perk_text_normalized` expectations retain exact string comparison.
+
 `tls_grease_sigalgs` is separate from general TLS GREASE. When enabled, the
 generator prepends th1's normalized GREASE value (`-1`) to `sig_hash_algs`.
 When the input omits this option, Chrome 152 and newer default to enabled,

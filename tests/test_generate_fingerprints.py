@@ -208,6 +208,54 @@ def test_http3_full_capture_checks_trailing_fields(header_format):
         _assert_http3_signature(actual, expected)
 
 
+@pytest.mark.parametrize("parameter", ["17", "16741339"])
+@pytest.mark.parametrize("observed,matches", [
+    ("1@1,GREASE", True),
+    ("1@GREASE,1", True),
+    ("2@1,GREASE", False),
+    ("1@1", False),
+    ("1@GREASE", False),
+    ("1@1,2,GREASE", False),
+    ("1@2,GREASE", False),
+    ("1@1,GREASE,GREASE", False),
+    ("1@1,1,GREASE", False),
+])
+def test_http3_version_information_normalization(profile, parameter, observed, matches):
+    profile["fingerprint"]["quic_transport_parameters"] = f"{parameter}:1@GREASE,1"
+    expected = generator.render_http3_signature(profile["fingerprint"], 32)
+    actual = {"http3": {
+        "perk_text_normalized": f"1:65536;7:100;GREASE|m,a,s,p|{parameter}:{observed}|20,8",
+        "headers": {"user-agent": "example-h3"},
+    }}
+    if matches:
+        _assert_http3_signature(actual, expected)
+    else:
+        with pytest.raises(AssertionError):
+            _assert_http3_signature(actual, expected)
+
+
+def test_http3_chrome154_normalized_versions():
+    doc = yaml.safe_load((Path(__file__).parent / "signatures/chrome154.yaml").read_text())
+    expected = doc["signature"]["http3"]
+    transport = expected["quic_transport_parameters"].replace("17:1@GREASE,1", "17:1@1,GREASE")
+    actual = {"http3": {
+        "perk_text_normalized": f"{expected['settings']}|m,a,s,p|{transport}|20,8",
+        "headers": expected["headers"],
+    }}
+    _assert_http3_signature(actual, expected)
+
+
+def test_http3_full_capture_keeps_exact_version_order():
+    fingerprint = "1:65536|m,a,s,p|17:1@1,GREASE|20,8"
+    expected = {"perk_text_normalized": fingerprint, "headers": {}}
+    actual = {"http3": {
+        "perk_text_normalized": fingerprint.replace("1@1,GREASE", "1@GREASE,1"),
+        "headers": {},
+    }}
+    with pytest.raises(AssertionError):
+        _assert_http3_signature(actual, expected)
+
+
 @pytest.mark.parametrize("headers", [
     {}, [], {"user-agent": "wrong"}, [{"name": "user-agent", "value": "wrong"}],
 ])

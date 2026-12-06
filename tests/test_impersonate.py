@@ -544,7 +544,7 @@ async def test_http2_headers(
 def _http3_transport_parameters(
     text: str, auto_ids: Collection[str] = ()
 ) -> TransportParameters:
-    """Normalize option hex literals and explicitly variable QUIC values."""
+    """Normalize option values for comparison with the endpoint's normalized Perk."""
     result: TransportParameters = {}
     for item in text.split(";"):
         key, separator, value = item.partition(":")
@@ -552,6 +552,12 @@ def _http3_transport_parameters(
             value = value[2:]
         if key in auto_ids and value:
             value = "AUTO"
+        if key in ("17", "16741339") and "@" in value:
+            # Perk normalizes available-version order for version_information
+            # and its draft ID. Sort labels on both sides: random GREASE wire
+            # values are unavailable here. Keep the chosen version and counts.
+            chosen, available = value.split("@", 1)
+            value = f"{chosen}@{','.join(sorted(available.split(',')))}"
         result[key] = value if separator else None
     return result
 
