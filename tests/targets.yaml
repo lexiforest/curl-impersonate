@@ -326,3 +326,11 @@
   - CURL_IMPERSONATE: safari270
   - libcurl-impersonate
   - safari270
+- - curl_chrome154
+  - null
+  - null
+  - chrome154
+- - minicurl
+  - CURL_IMPERSONATE: chrome154
+  - libcurl-impersonate
+  - chrome154
