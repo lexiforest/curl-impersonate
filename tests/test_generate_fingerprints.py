@@ -5,11 +5,13 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import struct
 import sys
 
 import pytest
 import yaml
 from th1.tls.signature import TLSClientHelloSignature
+from th1.tls.extensions import TLSExtensionSignature
 
 from test_impersonate import _assert_http3_signature, _assert_partial_tls_signature
 
@@ -158,6 +160,84 @@ def test_tls_grease_sigalgs_requires_algorithms(profile, missing):
         fp["tls_extension_order"] = "10-27"
     with pytest.raises(ValueError, match="tls_grease_sigalgs requires"):
         generator.render_tls_signature(fp)
+
+
+@pytest.mark.parametrize("client,version,override,permute", [
+    ("chrome", "152", None, True),
+    ("chrome", "153", None, True),
+    ("Chrome", "154.0.8037.0", None, False),
+    ("chrome", "158", None, False),
+    ("example", "1", None, False),
+    ("chrome", "unknown", None, False),
+    ("chrome", "152", False, False),
+    ("chrome", "154", True, True),
+])
+def test_trust_anchor_permutation_policy(profile, tls_capture, client, version, override, permute):
+    fp = profile["fingerprint"]
+    fp.update(client=client, client_version=version, http_version="v2", tls_version="1.2",
+              tls_grease_sigalgs=False, tls_extension_order="10-13-27-51764",
+              tls_trust_anchors=["11129.9.1", "44947.2.1", "129"])
+    if override is not None:
+        fp["tls_trust_anchors_permute"] = override
+    original = copy.deepcopy(fp)
+    preset = generator.render_preset(profile, "custom_alias", 32)
+    assert f".tls_trust_anchors_permute = {str(permute).lower()}," in preset
+    expected = generator.render_tls_signature(fp)
+    assert expected["trust_anchors_permute"] is permute
+    # Encoded-byte ordering differs from both numeric and dotted-string order.
+    configured = ["d6790901", "82df130201", "8101"]
+    encoded_order = ["8101", "82df130201", "d6790901"]
+    assert expected["extensions"][-1]["trust_anchor_ids"] == (
+        configured if permute else encoded_order
+    )
+    assert fp == original
+
+    def compare(ids):
+        wire_ids = [bytes.fromhex(value) for value in ids]
+        payload = b"".join(bytes([len(value)]) + value for value in wire_ids)
+        payload = struct.pack("!H", len(payload)) + payload
+        ext = TLSExtensionSignature.from_bytes(struct.pack("!HH", 51764, len(payload)) + payload)
+        capture = copy.deepcopy(tls_capture)
+        capture["extensions"].append(ext.to_dict())
+        _assert_partial_tls_signature(TLSClientHelloSignature.from_dict(capture), expected, True)
+
+    compare(encoded_order)
+    if not permute:
+        # Omitted expectation metadata must also require sorted wire order.
+        del expected["trust_anchors_permute"]
+        compare(encoded_order)
+        with pytest.raises(AssertionError, match="trust_anchor_ids"):
+            compare(configured)
+    else:
+        compare(configured)
+    for wrong in (encoded_order[:-1], encoded_order + [encoded_order[0]], ["00"] + encoded_order[1:]):
+        with pytest.raises(AssertionError, match="trust_anchor_ids"):
+            compare(wrong)
+
+
+@pytest.mark.parametrize("anchor,encoded", [
+    ("0", "00"), ("129", "8101"), ("128.16384", "8100818000"),
+    (" 44947.2.1 ", "82df130201"), ("11129.9.1", "d6790901"),
+])
+def test_trust_anchor_encoding(anchor, encoded):
+    assert generator.trust_anchor_wire_id(anchor).hex() == encoded
+
+
+@pytest.mark.parametrize("anchor", [
+    "", "1.", ".1", "1..2", "-1", "abc", "01", "1.00", "1\n",
+    str(2**64), "1." * 255 + "1",
+])
+def test_invalid_trust_anchor_is_rejected(profile, anchor):
+    fp = profile["fingerprint"]
+    fp.update(tls_extension_order="10-13-27-51764", tls_trust_anchors=[anchor])
+    with pytest.raises(ValueError, match="trust anchor"):
+        generator.render_tls_signature(fp)
+
+
+def test_trust_anchors_require_extension(profile):
+    profile["fingerprint"]["tls_trust_anchors"] = ["129"]
+    with pytest.raises(ValueError, match="tls_trust_anchors requires extension 51764"):
+        generator.render_tls_signature(profile["fingerprint"])
 
 
 @pytest.mark.parametrize("field", ["ciphers", "groups", "signatures", "compression"])

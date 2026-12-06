@@ -32,6 +32,12 @@ matching Chromium; explicit `true` or `false` values take precedence.
 The comparison checks its presence and the complete algorithm order. This
 option applies to TCP TLS only; HTTP/3 expectations are unchanged.
 
+Trust anchor expectations include `trust_anchor_ids` as hex strings containing
+the encoded IDs. Sorted profiles require exact order; Chrome 152/153 allow
+shuffling through `trust_anchors_permute: true` while still checking every ID
+and duplicate count. This requires th1's trust-anchor content parser. A preset
+that omits `tls_trust_anchors_permute` now sorts by default.
+
 Run the generator's offline regression tests with:
 
 ```sh
@@ -54,9 +60,9 @@ This simply runs `pytest` in the container. You can pass additional flags to `py
 
 ### Windows fingerprint smoke test
 
-The Windows build workflow checks both Chrome 152 profiles' TLS ClientHello on
-x86_64, i686, and ARM64 against `signatures/chrome152.yaml` and
-`signatures/chrome152_macos.yaml`. It captures the TLS record with a loopback
+The Windows build workflow checks both Chrome 152 profiles and Chrome 154 on
+x86_64, i686, and ARM64 against their YAML signatures, including trust-anchor
+contents and ordering policy. It captures the TLS record with a loopback
 socket, so it needs no packet sniffer, administrator privileges, or external
 service. This smoke test covers TLS only; the full Linux suite continues to
 check HTTP/2 and HTTP/3 as well.

@@ -1749,7 +1749,7 @@ index d5337eb353..b2fb669979 100644
  /**
   * Return the n-th header entry or NULL if it does not exist.
 diff --git a/lib/easy.c b/lib/easy.c
-index 9d467f4c4b..6e0c586176 100644
+index 9d467f4c4b..b85183130e 100644
 --- a/lib/easy.c
 +++ b/lib/easy.c
 @@ -70,10 +70,14 @@
@@ -1767,7 +1767,7 @@ index 9d467f4c4b..6e0c586176 100644
  #include "curl_sspi.h" /* Curl_sspi_global_init()/Curl_sspi_global_cleanup() */
  #include "curlx/timeval.h" /* for curlx_now_init() */
  #include "curlx/version_win32.h" /* for curlx_verify_windows_init() */
-@@ -361,6 +365,433 @@ CURLsslset curl_global_sslset(curl_sslbackend id, const char *name,
+@@ -361,6 +365,432 @@ CURLsslset curl_global_sslset(curl_sslbackend id, const char *name,
    return rc;
  }
  
@@ -1885,8 +1885,7 @@ index 9d467f4c4b..6e0c586176 100644
 +      return ret;
 +  }
 +
-+  data->set.tls_trust_anchors_sorted = opts->tls_trust_anchors ?
-+    opts->tls_trust_anchors_sorted : TRUE;
++  data->set.tls_trust_anchors_permute = opts->tls_trust_anchors_permute;
 +
 +  if(opts->tls_permute_extensions) {
 +    ret = curl_easy_setopt(data, CURLOPT_SSL_PERMUTE_EXTENSIONS, 1);
@@ -2201,7 +2200,7 @@ index 9d467f4c4b..6e0c586176 100644
  /*
   * curl_easy_init() is the external interface to alloc, setup and init an
   * easy handle that is returned. If anything goes wrong, NULL is returned.
-@@ -369,6 +800,8 @@ CURL *curl_easy_init(void)
+@@ -369,6 +799,8 @@ CURL *curl_easy_init(void)
  {
    CURLcode result;
    struct Curl_easy *data;
@@ -2210,7 +2209,7 @@ index 9d467f4c4b..6e0c586176 100644
  
    /* Make sure we inited the global SSL stuff */
    global_init_lock();
-@@ -391,6 +824,30 @@ CURL *curl_easy_init(void)
+@@ -391,6 +823,30 @@ CURL *curl_easy_init(void)
      return NULL;
    }
  
@@ -2241,7 +2240,7 @@ index 9d467f4c4b..6e0c586176 100644
    return data;
  }
  
-@@ -1078,6 +1535,19 @@ CURL *curl_easy_duphandle(CURL *curl)
+@@ -1078,6 +1534,19 @@ CURL *curl_easy_duphandle(CURL *curl)
          goto fail;
      }
  
@@ -2261,7 +2260,7 @@ index 9d467f4c4b..6e0c586176 100644
      /* Reinitialize an SSL engine for the new handle
       * note: the engine name has already been copied by dupset */
      str = CURL_EASY_STR(outcurl, STRING_SSL_ENGINE);
-@@ -1174,6 +1644,21 @@ void curl_easy_reset(CURL *curl)
+@@ -1174,6 +1643,21 @@ void curl_easy_reset(CURL *curl)
      Curl_http_auth_cleanup_digest(data);
  #endif
      data->master_mid = UINT32_MAX;
@@ -3657,7 +3656,7 @@ index c3270da1cc..807f0ad6ae 100644
   * Store nghttp2 version info in this buffer.
 diff --git a/lib/impersonate.c b/lib/impersonate.c
 new file mode 100644
-index 0000000000..e923e9b3d4
+index 0000000000..f8b22893a8
 --- /dev/null
 +++ b/lib/impersonate.c
 @@ -0,0 +1,2957 @@
@@ -4852,7 +4851,7 @@ index 0000000000..e923e9b3d4
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
-+    .tls_trust_anchors_sorted = false,
++    .tls_trust_anchors_permute = true,
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
@@ -4921,7 +4920,7 @@ index 0000000000..e923e9b3d4
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
-+    .tls_trust_anchors_sorted = false,
++    .tls_trust_anchors_permute = true,
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
@@ -6620,7 +6619,7 @@ index 0000000000..e923e9b3d4
 +const size_t num_impersonations = sizeof(impersonations) / sizeof(impersonations[0]);
 diff --git a/lib/impersonate.h b/lib/impersonate.h
 new file mode 100644
-index 0000000000..9cd676d82c
+index 0000000000..13298960d5
 --- /dev/null
 +++ b/lib/impersonate.h
 @@ -0,0 +1,87 @@
@@ -6680,7 +6679,7 @@ index 0000000000..9cd676d82c
 +  long quic_initial_packet_number;
 +  const char *quic_transport_parameters;
 +  bool tls_permute_extensions;
-+  bool tls_trust_anchors_sorted; /* sort encoded IDs; false shuffles them */
++  bool tls_trust_anchors_permute; /* shuffle IDs; omitted/false sorts them */
 +  bool tls_use_new_alps_codepoint;
 +  bool tls_signed_cert_timestamps;
 +  const char *tls_trust_anchors;
@@ -8139,7 +8138,7 @@ index 0ad0d549ed..9bd7bfb3dc 100644
                          const char *thisheader,
                          const size_t thislen);
 diff --git a/lib/url.c b/lib/url.c
-index b189d52841..a6d4c5ae48 100644
+index b189d52841..24e92bf56b 100644
 --- a/lib/url.c
 +++ b/lib/url.c
 @@ -175,6 +175,12 @@ void Curl_freeset(struct Curl_easy *data)
@@ -8189,7 +8188,7 @@ index b189d52841..a6d4c5ae48 100644
 +    CURL_HTTP3_SSL_PERMUTE_FALLBACK;
 +  set->quic_initial_packet_number = 0;
 +  set->tls_grease = FALSE;
-+  set->tls_trust_anchors_sorted = TRUE;
++  set->tls_trust_anchors_permute = FALSE;
 +  set->tls_use_new_alps_codepoint = FALSE;
    set->expect_100_timeout = 1000L; /* Wait for a second by default. */
    set->sep_headers = TRUE; /* separated header lists by default */
@@ -8250,7 +8249,7 @@ index b189d52841..a6d4c5ae48 100644
  
  #endif /* USE_HTTP2 || USE_HTTP3 */
 diff --git a/lib/urldata.h b/lib/urldata.h
-index 249331d30b..1f99dbdbab 100644
+index 249331d30b..1022f3f4dd 100644
 --- a/lib/urldata.h
 +++ b/lib/urldata.h
 @@ -182,6 +182,7 @@ struct ConnectBits {
@@ -8410,7 +8409,7 @@ index 249331d30b..1f99dbdbab 100644
 +  CURLhttp3sslpermute http3_ssl_permute_extensions;
 +  BIT(tls_grease);  /* TLS grease? */
 +  BIT(tls_grease_sigalgs);  /* GREASE in signature_algorithms? */
-+  BIT(tls_trust_anchors_sorted); /* sort encoded trust anchor IDs */
++  BIT(tls_trust_anchors_permute); /* shuffle encoded trust anchor IDs */
 +  BIT(tls_key_usage_no_check);  /* TLS key_usage_check? */
 +  BIT(tls_signed_cert_timestamps);  /* TLS signed cert timestamps? */
 +  BIT(tls_status_request);  /* TLS status request */
@@ -10186,7 +10185,7 @@ index fbca4b84b8..894adb38c8 100644
    return CURLE_OK;
  }
 diff --git a/lib/vtls/openssl.c b/lib/vtls/openssl.c
-index 7bb7a8c50e..645e888be6 100644
+index 7bb7a8c50e..4f40b0202e 100644
 --- a/lib/vtls/openssl.c
 +++ b/lib/vtls/openssl.c
 @@ -37,6 +37,7 @@
@@ -10916,7 +10915,7 @@ index 7bb7a8c50e..645e888be6 100644
 +}
 +
 +static CURLcode set_trust_anchors(struct Curl_easy *data, SSL_CTX *ctx,
-+                                  const char *anchors, bool sorted)
++                                  const char *anchors, bool permute)
 +{
 +  CBB ids;
 +  CURLcode result = CURLE_OK;
@@ -10988,7 +10987,7 @@ index 7bb7a8c50e..645e888be6 100644
 +    /* Chrome 154+ sorts the binary IDs lexicographically. For Chrome 152/153,
 +     * approximate hash-set ordering with a per-connection shuffle.
 +     * Leave the configured string unchanged for connection/cache keys. */
-+    if(sorted)
++    if(!permute)
 +      qsort(ordered_ids, id_count, sizeof(*ordered_ids), trust_anchor_compare);
 +    else {
 +      for(i = id_count; i > 1; i--) {
@@ -11178,7 +11177,7 @@ index 7bb7a8c50e..645e888be6 100644
 +  if(conn_config->trust_anchors) {
 +    CURLcode result = set_trust_anchors(
 +      data, octx->ssl_ctx, conn_config->trust_anchors,
-+      conn_config->tls_trust_anchors_sorted);
++      conn_config->tls_trust_anchors_permute);
 +    if(result)
 +      return result;
 +  }
@@ -11576,7 +11575,7 @@ index b7fd4cebce..b69a832563 100644
   * Free all allocated data and reset peer information.
   */
 diff --git a/lib/vtls/vtls_config.c b/lib/vtls/vtls_config.c
-index aae321227d..f6a32131ec 100644
+index aae321227d..f72a3d0a63 100644
 --- a/lib/vtls/vtls_config.c
 +++ b/lib/vtls/vtls_config.c
 @@ -108,6 +108,51 @@ void Curl_ssl_config_init(struct ssl_easy_config *sslc)
@@ -11670,7 +11669,7 @@ index aae321227d..f6a32131ec 100644
 +                   c2->http3_tls_extension_order) &&
 +     curl_strequal(c1->trust_anchors, c2->trust_anchors) &&
 +     (!c1->trust_anchors ||
-+      (c1->tls_trust_anchors_sorted == c2->tls_trust_anchors_sorted)) &&
++      (c1->tls_trust_anchors_permute == c2->tls_trust_anchors_permute)) &&
       Curl_safecmp(c1->CRLfile, c2->CRLfile) &&
       Curl_safecmp(c1->pinned_key, c2->pinned_key) &&
       curl_strequal(c1->cert_type, c2->cert_type) &&
@@ -11680,7 +11679,7 @@ index aae321227d..f6a32131ec 100644
    dest->cache_session = source->cache_session;
 +  dest->enable_ticket = source->enable_ticket;
 +  dest->tls_grease_sigalgs = source->tls_grease_sigalgs;
-+  dest->tls_trust_anchors_sorted = source->tls_trust_anchors_sorted;
++  dest->tls_trust_anchors_permute = source->tls_trust_anchors_permute;
 +  dest->http3_ssl_permute_extensions =
 +    source->http3_ssl_permute_extensions;
    dest->auto_client_cert = source->auto_client_cert;
@@ -11735,7 +11734,7 @@ index aae321227d..f6a32131ec 100644
 +  ssl_origin->tls_grease_sigalgs = data->set.tls_grease_sigalgs;
 +  ssl_origin->trust_anchors =
 +    ssl_easy_steal(data, STRING_TLS_TRUST_ANCHORS);
-+  ssl_origin->tls_trust_anchors_sorted = data->set.tls_trust_anchors_sorted;
++  ssl_origin->tls_trust_anchors_permute = data->set.tls_trust_anchors_permute;
 +  ssl_origin->http3_ssl_permute_extensions =
 +    Curl_ssl_http3_permute_extensions(data);
 +
@@ -11755,7 +11754,7 @@ index aae321227d..f6a32131ec 100644
      ssl_easy_steal(data, STRING_SSL_PINNEDPUBLICKEY_PROXY);
 +  ssl_proxy->enable_ticket = data->set.ssl_enable_ticket;
 +  ssl_proxy->tls_grease_sigalgs = data->set.tls_grease_sigalgs;
-+  ssl_proxy->tls_trust_anchors_sorted = data->set.tls_trust_anchors_sorted;
++  ssl_proxy->tls_trust_anchors_permute = data->set.tls_trust_anchors_permute;
    ssl_proxy->cert_blob = data->set.blobs[BLOB_CERT_PROXY];
    ssl_proxy->ca_info_blob = data->set.blobs[BLOB_CAINFO_PROXY];
    ssl_proxy->issuercert = ssl_easy_steal(data, STRING_SSL_ISSUERCERT_PROXY);
@@ -11784,7 +11783,7 @@ index aae321227d..f6a32131ec 100644
                                      struct ssl_filter_config *proxy_ssl_config,
                                      struct connectdata *conn)
 diff --git a/lib/vtls/vtls_config.h b/lib/vtls/vtls_config.h
-index cf4263fce8..05f9172f7e 100644
+index cf4263fce8..954a4dbea2 100644
 --- a/lib/vtls/vtls_config.h
 +++ b/lib/vtls/vtls_config.h
 @@ -52,6 +52,12 @@ struct ssl_filter_config {
@@ -11806,7 +11805,7 @@ index cf4263fce8..05f9172f7e 100644
    BIT(cache_session);    /* cache session or not */
 +  BIT(enable_ticket);    /* enable the TLS session ticket extension */
 +  BIT(tls_grease_sigalgs); /* GREASE in signature_algorithms */
-+  BIT(tls_trust_anchors_sorted); /* sort encoded trust anchor IDs */
++  BIT(tls_trust_anchors_permute); /* shuffle encoded trust anchor IDs */
 +  BIT(http3_ssl_permute_extensions); /* HTTP/3 TLS extension permutation */
    BIT(deep_copy);        /* members are deep copies, eg. owned here */
    BIT(earlydata);        /* use TLS 1.3 early data */
@@ -11845,7 +11844,7 @@ index 7c1881b8d8..8727b9912f 100644
    struct cf_call_data call_data;    /* data handle used in current call */
    struct Curl_ssl_session *session; /* TLS session in use or NULL */
 diff --git a/lib/vtls/vtls_scache.c b/lib/vtls/vtls_scache.c
-index 7192be2d36..ab3b32208e 100644
+index 7192be2d36..3cebb087e0 100644
 --- a/lib/vtls/vtls_scache.c
 +++ b/lib/vtls/vtls_scache.c
 @@ -227,10 +227,16 @@ static CURLcode ssl_peer_key_add_vrfy(struct dynbuf *buf,
@@ -11881,8 +11880,8 @@ index 7192be2d36..ab3b32208e 100644
 +  }
 +  if(ssl->trust_anchors) {
 +    result = curlx_dyn_addf(&buf, ":TRUSTANCHORS-%s:%s", ssl->trust_anchors,
-+                            ssl->tls_trust_anchors_sorted ?
-+                            "SORTED" : "PERMUTED");
++                            ssl->tls_trust_anchors_permute ?
++                            "PERMUTED" : "SORTED");
 +    if(result)
 +      goto out;
 +  }

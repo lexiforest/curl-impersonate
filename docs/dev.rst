@@ -45,6 +45,13 @@ TCP TLS signature expectation use the same value; HTTP/3 is unaffected.
 Other clients and older or unknown Chrome versions require an explicit option
 to enable signature-algorithm GREASE.
 
+Trust anchor IDs are sorted by their encoded bytes by default. Chrome 152/153
+use shuffled order; Chrome 154 and newer use sorted order. An explicit
+``tls_trust_anchors_permute`` boolean overrides this policy and is emitted
+directly into the C preset. An omitted preset field defaults to false (sorting).
+TLS expectations include hex-encoded ``trust_anchor_ids`` and use
+``trust_anchors_permute`` to allow shuffled order only when enabled.
+
 The generator consumes structured fingerprint options, not packet captures.
 A profile may additionally supply ``signature.tls_client_hello`` or
 ``signature.http3`` to preserve explicit signature captures.

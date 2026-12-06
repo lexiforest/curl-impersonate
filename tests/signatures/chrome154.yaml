@@ -83,6 +83,35 @@ signature:
     - type: psk_key_exchange_modes
     - type: application_settings_new
     - type: trust_anchors
+      trust_anchor_ids:
+      - '82df130201'
+      - '82df130206'
+      - '82df13020d'
+      - '82df13020e'
+      - '82df13020f'
+      - '82df130212'
+      - '82df130213'
+      - '82df130214'
+      - '839a648c9b2d0107'
+      - '839a648c9b2d0108'
+      - '839a648c9b2d0109'
+      - '839a648c9b2d010a'
+      - '839a648c9b2d010b'
+      - '839a648c9b2d010c'
+      - '839a648c9b2d010d'
+      - '839a648c9b2d0112'
+      - '839a648c9b2d0113'
+      - 'd6790901'
+      - 'd6790904'
+      - 'd6790905'
+      - 'd6790906'
+      - 'd6790907'
+      - 'd6790908'
+      - 'd679090a'
+      - 'd679090b'
+      - 'd679090c'
+      - 'd679090d'
+      - 'd679090f'
     - type: renegotiation_info
     - type: signature_algorithms
       sig_hash_algs:
@@ -101,6 +130,7 @@ signature:
     - type: session_ticket
     - type: ec_point_formats
     - type: signed_certificate_timestamp
+    trust_anchors_permute: false
     grease: true
   http3:
     settings: 1:65536;6:262144;7:100;51:1;GREASE

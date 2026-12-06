@@ -158,16 +158,53 @@ def preset_headers(fp, limit):
     return headers(values, fp.get("header_order"), limit, name_overrides=names)
 
 
+def chrome_major_version(fp):
+    version = str(fp.get("client_version", ""))
+    if (fp.get("client", "").lower() == "chrome"
+            and re.fullmatch(r"\d+(?:\.\d+)*", version)):
+        return int(version.split(".")[0])
+    return None
+
+
 def tls_grease_sigalgs_enabled(fp):
     """Honor captured overrides, otherwise use Chrome's versioned default."""
     if "tls_grease_sigalgs" in fp:
         return fp["tls_grease_sigalgs"]
     # Chromium CL 8027270 enabled kTlsGreaseSigalgs by default in M152.
     # https://chromium-review.googlesource.com/c/chromium/src/+/8027270
-    version = str(fp.get("client_version", ""))
-    return (fp.get("client", "").lower() == "chrome"
-            and re.fullmatch(r"\d+(?:\.\d+)*", version) is not None
-            and int(version.split(".")[0]) >= 152)
+    version = chrome_major_version(fp)
+    return version is not None and version >= 152
+
+
+def tls_trust_anchors_permute(fp):
+    """Match curl's sorted default, except for Chrome 152/153 presets."""
+    if "tls_trust_anchors_permute" in fp:
+        return fp["tls_trust_anchors_permute"]
+    # Chromium CL 8276220 introduced deterministic binary ID ordering in M154.
+    # https://chromium-review.googlesource.com/c/chromium/src/+/8276220
+    return chrome_major_version(fp) in (152, 153)
+
+
+def trust_anchor_wire_id(anchor):
+    """Encode a dotted relative OID as the bytes used by BoringSSL."""
+    if not isinstance(anchor, str) or not re.fullmatch(
+        r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*))*", anchor.strip(" \t")
+    ):
+        raise ValueError(f"invalid TLS trust anchor ID: {anchor!r}")
+    encoded = bytearray()
+    for component in anchor.strip(" \t").split("."):
+        value = int(component)
+        if value > 0xffffffffffffffff:
+            raise ValueError(f"TLS trust anchor component exceeds uint64: {anchor!r}")
+        octets = [value & 0x7f]
+        value >>= 7
+        while value:
+            octets.append(0x80 | (value & 0x7f))
+            value >>= 7
+        encoded.extend(reversed(octets))
+    if len(encoded) > 255:
+        raise ValueError(f"TLS trust anchor ID exceeds 255 bytes: {anchor!r}")
+    return bytes(encoded)
 
 
 def render_preset(profile, target, limit):
@@ -239,6 +276,9 @@ def render_preset(profile, target, limit):
     grease_sigalgs = tls_grease_sigalgs_enabled(fp)
     if grease_sigalgs or "tls_grease_sigalgs" in fp:
         emit("tls_grease_sigalgs", grease_sigalgs)
+    if "tls_trust_anchors" in fp or "tls_trust_anchors_permute" in fp:
+        # Permutation is opt-in, so omitted C fields keep the sorted default.
+        emit("tls_trust_anchors_permute", tls_trust_anchors_permute(fp))
     for suffix in ("weight", "exclusive"):
         key = f"http2_stream_{suffix}"
         value = fp.get(key)
@@ -324,6 +364,15 @@ def render_tls_signature(fp):
             raise ValueError("tls_grease_sigalgs requires signature_algorithms and tls_signature_hashes")
         # th1 normalizes the leading GREASE signature algorithm to -1.
         extensions["signature_algorithms"]["sig_hash_algs"].insert(0, -1)
+    if fp.get("tls_trust_anchors"):
+        if "trust_anchors" not in extensions:
+            raise ValueError("tls_trust_anchors requires extension 51764")
+        ids = [trust_anchor_wire_id(anchor) for anchor in fp["tls_trust_anchors"]]
+        permute = tls_trust_anchors_permute(fp)
+        if not permute:
+            ids.sort()
+        extensions["trust_anchors"]["trust_anchor_ids"] = [value.hex() for value in ids]
+        signature["trust_anchors_permute"] = permute
     if "tls_grease" in fp:
         # The option records presence, not GREASE count, position or payload.
         signature["grease"] = fp["tls_grease"]

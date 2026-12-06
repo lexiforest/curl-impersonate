@@ -318,7 +318,7 @@ def _assert_partial_tls_signature(
         assert ("GREASE" in ciphers) == expected["grease"]
     actual["ciphersuites"] = [value for value in ciphers if value != "GREASE"]
     for key, value in expected.items():
-        if key not in ("partial", "grease", "extensions"):
+        if key not in ("partial", "grease", "trust_anchors_permute", "extensions"):
             assert actual[key] == value, f"TLS {key}: {actual[key]!r} != {value!r}"
 
     # Match th1's treatment of resumption and ECH-dependent padding.
@@ -340,12 +340,14 @@ def _assert_partial_tls_signature(
             observed = actual_extension[field]
             if field == "supported_groups":
                 observed = [group for group in observed if group != "GREASE"]
+            if field == "trust_anchor_ids" and expected.get("trust_anchors_permute", False):
+                observed, value = sorted(observed), sorted(value)
             assert observed == value, (
                 f"TLS {extension['type']}.{field}: {observed!r} != {value!r}"
             )
 
 
-@pytest.mark.parametrize("profile", ["chrome152", "chrome152_macos"])
+@pytest.mark.parametrize("profile", ["chrome152", "chrome152_macos", "chrome154"])
 def test_tls_client_hello_smoke(
     pytestconfig: pytest.Config, browser_signatures: BrowserSignatures, profile: str
 ) -> None:

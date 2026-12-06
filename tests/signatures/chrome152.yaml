@@ -82,6 +82,35 @@ signature:
       algorithms:
       - 2
     - type: trust_anchors
+      trust_anchor_ids:
+      - 'd679090b'
+      - 'd6790907'
+      - '839a648c9b2d0112'
+      - 'd679090a'
+      - 'd6790908'
+      - '82df13020d'
+      - '82df13020e'
+      - '82df130201'
+      - '839a648c9b2d010b'
+      - 'd679090f'
+      - '82df130214'
+      - 'd6790901'
+      - 'd6790904'
+      - 'd679090c'
+      - '82df130212'
+      - '82df13020f'
+      - 'd679090d'
+      - '839a648c9b2d010d'
+      - '839a648c9b2d010a'
+      - '839a648c9b2d010c'
+      - '839a648c9b2d0109'
+      - 'd6790906'
+      - '839a648c9b2d0107'
+      - 'd6790905'
+      - '82df130206'
+      - '839a648c9b2d0113'
+      - '82df130213'
+      - '839a648c9b2d0108'
     - type: extended_master_secret
     - type: application_layer_protocol_negotiation
     - type: ec_point_formats
@@ -101,6 +130,7 @@ signature:
     - type: server_name
     - type: status_request
     - type: session_ticket
+    trust_anchors_permute: true
     grease: true
   http3:
     settings: 1:65536;6:262144;7:100;51:1;GREASE
