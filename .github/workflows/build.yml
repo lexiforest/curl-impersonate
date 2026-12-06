@@ -540,10 +540,10 @@ jobs:
             vm_arch: x86_64
             host_label: x86_64-openbsd
             release_only: false
-          - os: OpenBSD
-            vm_arch: aarch64
-            host_label: aarch64-openbsd
-            release_only: true
+          # - os: OpenBSD
+          #   vm_arch: aarch64
+          #   host_label: aarch64-openbsd
+          #   release_only: true
           - os: OpenBSD
             vm_arch: riscv64
             host_label: riscv64-openbsd
