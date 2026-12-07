@@ -81,6 +81,25 @@ def test_generated_protocols(profile):
     assert signature["http3"]["settings"] == "1:65536;7:100;GREASE"
 
 
+@pytest.mark.parametrize("source,dest", [
+    ("tls_supported_groups", "curves"),
+    ("http3_tls_supported_groups", "http3_curves"),
+    ("tls_signature_hashes", "sig_hash_algs"),
+    ("http3_tls_signature_hashes", "http3_sig_hash_algs"),
+    ("tls_cert_compression", "cert_compression"),
+    ("tls_delegated_credentials", "tls_delegated_credentials"),
+    ("tls_trust_anchors", "tls_trust_anchors"),
+])
+def test_null_optional_tls_list(profile, source, dest):
+    fp = profile["fingerprint"]
+    fp.update(http_version="v2", tls_version="1.2")
+    fp.pop(source, None)
+    expected = generator.render_signature(profile, "example", 32)
+    fp[source] = None
+    assert f".{dest} = NULL," in generator.render_preset(profile, "example", 32)
+    assert generator.render_signature(profile, "example", 32) == expected
+
+
 def test_partial_tls_matches_capture(profile, tls_capture):
     expected = generator.render_tls_signature(profile["fingerprint"])
     actual = TLSClientHelloSignature.from_dict(tls_capture)

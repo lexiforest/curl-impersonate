@@ -245,7 +245,8 @@ def render_preset(profile, target, limit):
         ("tls_trust_anchors", "tls_trust_anchors", ","),
     ):
         if source in fp:
-            emit(dest, separator.join(fp[source]) or None)
+            value = fp[source]
+            emit(dest, None if value is None else separator.join(value) or None)
     for source, dest in (
         ("tls_alpn", "alpn"), ("tls_alps", "alps"),
         ("tls_ech", "ech"), ("header_order", "http_header_order"),
@@ -353,7 +354,7 @@ def render_tls_signature(fp):
         ("tls_cert_compression", "compress_certificate", "algorithms", COMPRESSION_IDS),
         ("tls_delegated_credentials", "delegated_credentials", "sig_hash_algs", SIGNATURE_IDS),
     ):
-        if source in fp:
+        if fp.get(source) is not None:
             values = wire_ids(source, values)
             if extension in extensions:
                 extensions[extension][field] = values

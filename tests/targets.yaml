@@ -334,3 +334,11 @@
   - CURL_IMPERSONATE: chrome154
   - libcurl-impersonate
   - chrome154
+- - curl_firefox160
+  - null
+  - null
+  - firefox160
+- - minicurl
+  - CURL_IMPERSONATE: firefox160
+  - libcurl-impersonate
+  - firefox160
