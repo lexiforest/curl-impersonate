@@ -54,6 +54,7 @@ extended list as an API on `impersonate.pro <https://impersonate.pro>`_. See :do
    "Firefox", "153.0", "Windows 10", "``firefox153``", "``curl_firefox153``", ""
    "Firefox", "154.0", "Windows 10", "``firefox154``", "``curl_firefox154``", ""
    "Firefox", "155.0", "Windows 10", "``firefox155``", "``curl_firefox155``", ""
+   "Firefox", "160.0", "Windows 10", "``firefox160``", "``curl_firefox160``", ""
    "Tor", "14.5", "macOS Sonoma", "``tor145``", "``curl_tor145``", ""
 
 Notes:
@@ -67,8 +68,8 @@ Notes:
    `Issue #215 <https://github.com/lwthiker/curl-impersonate/issues/215>`_.
 3. The version postfix ``-a`` in names such as ``chrome133a`` means the profile is an
    alternative version observed in A/B testing rather than an officially rolled update.
-4. The H3 column marks profiles with dedicated HTTP/3 fingerprints. The new
-   Firefox 153, 154, and 155 profiles do not include dedicated HTTP/3 fingerprints.
+4. The H3 column marks profiles with dedicated HTTP/3 fingerprints.
+   Firefox 153, 154, 155, and 160 profiles do not include dedicated HTTP/3 fingerprints.
    Enabling HTTP/3 in the binary does not make every profile match a browser's
    HTTP/3 fingerprint.
 

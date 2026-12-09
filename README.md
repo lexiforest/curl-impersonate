@@ -127,6 +127,7 @@ The following browsers can be impersonated. For details about browser profiles, 
 | ![Firefox](https://github.com/alrra/browser-logos/blob/main/src/firefox/firefox_24x24.png "Firefox") | 153.0 | Windows 10 | `firefox153` | [curl_firefox153](bin/curl_firefox153) |  |
 | ![Firefox](https://github.com/alrra/browser-logos/blob/main/src/firefox/firefox_24x24.png "Firefox") | 154.0 | Windows 10 | `firefox154` | [curl_firefox154](bin/curl_firefox154) |  |
 | ![Firefox](https://github.com/alrra/browser-logos/blob/main/src/firefox/firefox_24x24.png "Firefox") | 155.0 | Windows 10 | `firefox155` | [curl_firefox155](bin/curl_firefox155) |  |
+| ![Firefox](https://github.com/alrra/browser-logos/blob/main/src/firefox/firefox_24x24.png "Firefox") | 160.0 | Windows 10 | `firefox160` | [curl_firefox160](bin/curl_firefox160) |  |
 | ![Tor](https://github.com/alrra/browser-logos/blob/main/src/tor/tor_24x24.png "Tor") | 14.5 | macOS Sonoma | `tor145` | [curl_tor145](bin/curl_tor145) |
 
 <small>
