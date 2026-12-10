@@ -650,6 +650,8 @@ ExternalProject_Add(curl
   INSTALL_DIR "${CMAKE_INSTALL_PREFIX}"
   PATCH_COMMAND ${PATCH_EXE} -p1 -i "${_curl_patch_file}"
   DEPENDS ${_curl_deps}
+  # Let the native build notice edits to the bridges outside curl's source tree.
+  BUILD_ALWAYS ON
   CONFIGURE_COMMAND
     ${CMAKE_COMMAND} -E env
       ${_curl_clean_env}
@@ -666,7 +668,7 @@ ExternalProject_Add(curl
       -DCMAKE_POSITION_INDEPENDENT_CODE=ON
       ${_curl_staged_dependency_args}
       ${_curl_use_pkgconfig_flag}
-      -DCMAKE_PROJECT_CURL_INCLUDE=${CMAKE_SOURCE_DIR}/cmake/WebCrypto.cmake
+      -DCMAKE_PROJECT_CURL_INCLUDE=${CMAKE_SOURCE_DIR}/cmake/Bridges.cmake
       -DCURL_IMPERSONATE_SOURCE_DIR=${CMAKE_SOURCE_DIR}
       -DCURL_USE_OPENSSL=ON
       -DCURL_ENABLE_SSL=ON
@@ -764,7 +766,9 @@ install(
     PATTERN "*.h"
 )
 install(
-  FILES "${CMAKE_SOURCE_DIR}/include/curl-impersonate/webcrypto.h"
+  FILES
+    "${CMAKE_SOURCE_DIR}/include/curl-impersonate/webcrypto.h"
+    "${CMAKE_SOURCE_DIR}/include/curl-impersonate/decompress.h"
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/curl-impersonate"
 )
 # Keep static dependencies private so they do not replace system libraries.
