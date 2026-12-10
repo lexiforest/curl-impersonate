@@ -4,7 +4,6 @@
 [![Docker images](https://github.com/lexiforest/curl-impersonate/actions/workflows/build-docker.yml/badge.svg)](https://github.com/lexiforest/curl-impersonate/actions/workflows/build-docker.yml)
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/lexiforest/curl-impersonate/blob/main/curl_impersonate_playground.ipynb)
 
-
 > [!NOTE]
 > This is an active fork of [curl-impersonate](https://github.com/lwthiker/curl-impersonate).
 > With the following enhancements:
@@ -22,18 +21,17 @@
 > 11. More prebuilt binaries, including Windows, Arm, and even RISC-V!
 > 12. Commercial support at [impersonate.pro](https://impersonate.pro).
 
-> [!IMPORTANT]
-> This README covers curl-impersonate 2.3.0, based on curl 8.23.0.
-> See the [release page](https://github.com/lexiforest/curl-impersonate/releases)
-> for published releases and downloads.
-
 A special build of [curl](https://github.com/curl/curl) that can impersonate the four
 major browsers: Chrome, Edge, Safari and Firefox. `curl-impersonate` is able to perform
-TLS and HTTP handshakes that are identical to that of a real browser.
+TLS, HTTP/2 and HTTP/3 handshakes that are identical to that of a real browser.
 
 `curl-impersonate` can be used either as a command line tool, similar to the regular
-curl, or as a library that can be integrated instead of the regular libcurl. See
-[docs](https://curl-impersonate.readthedocs.io/).
+curl, or as a library that can be integrated instead of the regular libcurl.
+
+## What's new
+
+- 🆕 Introducing [webuse](https://github.com/lexiforest/webuse), a native scraping framework based on curl_cffi.
+- 🆕 **2.4.2** adds Chrome 154 on macOS with HTTP/3 fingerprints and Firefox 160.
 
 ## Documentation
 
