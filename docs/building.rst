@@ -92,6 +92,25 @@ differ from ``lib`` and ``include``. To check a native POSIX installation, run
 ``python3 tests/check_install.py --prefix /path/to/install``; use ``--libdir``
 and ``--bindir`` if those installation directories were customized.
 
+Shared-only distribution install
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+To install a shared-library interface without the private static dependency
+archives, configure with both options enabled:
+
+.. code-block:: bash
+
+    cmake -S . -B build \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DCURL_DISABLE_INSTALL=ON \
+        -DCURL_IMPERSONATE_INSTALL_SHARED=ON
+    cmake --build build --parallel
+    DESTDIR=/path/to/stage cmake --install build
+
+This installs the shared library, headers, wrapper scripts, pkg-config metadata,
+and a CMake package config. It omits the private dependency archives and
+``curl-impersonate-config`` helper; shared consumers can use either metadata file.
+
 After installation, you can run the wrapper scripts, for example:
 
 .. code-block:: bash

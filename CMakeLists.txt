@@ -119,6 +119,13 @@ option(USE_LIBIDN2 "Build and use libidn2/libunistring for IDN support" ${_use_l
 option(CURL_SUBPROJECT_FORCE_OPENSSL_PATHS
   "Pass explicit OPENSSL_* paths to the curl subproject"
   ON)
+option(CURL_IMPERSONATE_INSTALL_SHARED
+  "Install the shared library interface without private static dependencies"
+  OFF)
+if(CURL_DISABLE_INSTALL AND NOT CURL_IMPERSONATE_INSTALL_SHARED)
+  message(FATAL_ERROR
+    "CURL_DISABLE_INSTALL requires CURL_IMPERSONATE_INSTALL_SHARED")
+endif()
 set(CURL_CA_BUNDLE "" CACHE STRING "CA bundle for curl ('auto', 'none', or full path)")
 set(CURL_CA_PATH "" CACHE STRING "CA directory for curl ('auto', 'none', or full path)")
 
@@ -512,6 +519,9 @@ set(_curl_build_flags
   -DBUILD_STATIC_CURL=ON
   -DBUILD_CURL_EXE=ON
 )
+if(CURL_IMPERSONATE_INSTALL_SHARED)
+  list(APPEND _curl_build_flags -DCURL_DISABLE_INSTALL=ON)
+endif()
 
 set(_curl_ca_flags)
 if(NOT CURL_CA_BUNDLE STREQUAL "")
@@ -729,6 +739,11 @@ add_custom_target(install-all
 
 # Install runtime artifacts and the files needed by libcurl consumers.
 # Do not call curl's own install target, which also installs docs/manpages.
+set(_curl_static_archive_patterns)
+if(NOT CURL_IMPERSONATE_INSTALL_SHARED)
+  list(APPEND _curl_static_archive_patterns
+    PATTERN "libcurl-impersonate*.a")
+endif()
 if(WIN32)
   install(PROGRAMS "${DEPS_BUILD_DIR}/curl/src/curl-impersonate.exe" DESTINATION ${CMAKE_INSTALL_BINDIR})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "iOS")
@@ -743,7 +758,7 @@ if(WIN32)
     FILES_MATCHING
       PATTERN "CMakeFiles" EXCLUDE
       PATTERN "libcurl-impersonate*.lib"
-      PATTERN "libcurl-impersonate*.a"
+      ${_curl_static_archive_patterns}
       PATTERN "libcurl-impersonate*.dll"
   )
 else()
@@ -752,7 +767,7 @@ else()
     DESTINATION ${CMAKE_INSTALL_LIBDIR}
     FILES_MATCHING
       PATTERN "CMakeFiles" EXCLUDE
-      PATTERN "libcurl-impersonate*.a"
+      ${_curl_static_archive_patterns}
       PATTERN "libcurl-impersonate*.so*"
       PATTERN "libcurl-impersonate*.dylib*"
   )
@@ -768,29 +783,70 @@ install(
   DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/curl-impersonate"
 )
 # Keep static dependencies private so they do not replace system libraries.
-install(
-  DIRECTORY "${DEPS_INSTALL_DIR}/lib/"
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/curl-impersonate"
-  FILES_MATCHING
-    PATTERN "*.a"
-    PATTERN "*.lib"
-    PATTERN "cmake" EXCLUDE
-    PATTERN "pkgconfig" EXCLUDE
-)
-configure_file(
-  "${CMAKE_SOURCE_DIR}/cmake/PrepareInstallMetadata.cmake.in"
-  "${CMAKE_BINARY_DIR}/PrepareInstallMetadata.cmake"
-  @ONLY
-)
-install(SCRIPT "${CMAKE_BINARY_DIR}/PrepareInstallMetadata.cmake")
-install(
-  FILES "${CMAKE_BINARY_DIR}/install-metadata/libcurl-impersonate.pc"
-  DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
-)
-install(
-  PROGRAMS "${CMAKE_BINARY_DIR}/install-metadata/curl-impersonate-config"
-  DESTINATION ${CMAKE_INSTALL_BINDIR}
-)
+if(NOT CURL_IMPERSONATE_INSTALL_SHARED)
+  install(
+    DIRECTORY "${DEPS_INSTALL_DIR}/lib/"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/curl-impersonate"
+    FILES_MATCHING
+      PATTERN "*.a"
+      PATTERN "*.lib"
+      PATTERN "cmake" EXCLUDE
+      PATTERN "pkgconfig" EXCLUDE
+  )
+  configure_file(
+    "${CMAKE_SOURCE_DIR}/cmake/PrepareInstallMetadata.cmake.in"
+    "${CMAKE_BINARY_DIR}/PrepareInstallMetadata.cmake"
+    @ONLY
+  )
+  install(SCRIPT "${CMAKE_BINARY_DIR}/PrepareInstallMetadata.cmake")
+  install(
+    FILES "${CMAKE_BINARY_DIR}/install-metadata/libcurl-impersonate.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+  )
+  install(
+    PROGRAMS "${CMAKE_BINARY_DIR}/install-metadata/curl-impersonate-config"
+    DESTINATION ${CMAKE_INSTALL_BINDIR}
+  )
+else()
+  if(IS_ABSOLUTE CMAKE_INSTALL_LIBDIR)
+    set(_shared_pc_libdir "${CMAKE_INSTALL_LIBDIR}")
+  else()
+    set(_shared_pc_libdir "\${prefix}/${CMAKE_INSTALL_LIBDIR}")
+  endif()
+  if(IS_ABSOLUTE CMAKE_INSTALL_INCLUDEDIR)
+    set(_shared_pc_includedir "${CMAKE_INSTALL_INCLUDEDIR}")
+  else()
+    set(_shared_pc_includedir "\${prefix}/${CMAKE_INSTALL_INCLUDEDIR}")
+  endif()
+  configure_file(
+    "${CMAKE_SOURCE_DIR}/cmake/SharedLibcurl.pc.in"
+    "${CMAKE_BINARY_DIR}/libcurl-impersonate.pc"
+    @ONLY
+  )
+  include(CMakePackageConfigHelpers)
+  configure_package_config_file(
+    "${CMAKE_SOURCE_DIR}/cmake/SharedConfig.cmake.in"
+    "${CMAKE_BINARY_DIR}/CurlImpersonateConfig.cmake"
+    INSTALL_DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/CurlImpersonate"
+    PATH_VARS CMAKE_INSTALL_LIBDIR CMAKE_INSTALL_INCLUDEDIR
+  )
+  write_basic_package_version_file(
+    "${CMAKE_BINARY_DIR}/CurlImpersonateConfigVersion.cmake"
+    VERSION "${CURL_IMPERSONATE_VERSION}"
+    COMPATIBILITY ExactVersion
+  )
+  install(
+    FILES
+      "${CMAKE_BINARY_DIR}/libcurl-impersonate.pc"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig"
+  )
+  install(
+    FILES
+      "${CMAKE_BINARY_DIR}/CurlImpersonateConfig.cmake"
+      "${CMAKE_BINARY_DIR}/CurlImpersonateConfigVersion.cmake"
+    DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/CurlImpersonate"
+  )
+endif()
 if(WIN32)
   file(GLOB _curl_wrapper_scripts CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/win/bin/curl_*.bat")
 else()
