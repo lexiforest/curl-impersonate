@@ -1,8 +1,40 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index bab3d89dd..31be174ce 100644
+index bab3d89dd..699b8b521 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -442,7 +442,9 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CLANG)
+@@ -94,12 +94,6 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
+ if(CMAKE_COMPILER_IS_GNUCXX OR CLANG)
+   set(C_CXX_FLAGS "-fno-strict-aliasing")
+   if(NOT MSVC)
+-    if(CMAKE_SYSTEM_NAME STREQUAL "Emscripten")
+-      # emscripten's emcc/clang does not accept the "-ggdb" flag.
+-      set(C_CXX_FLAGS "${C_CXX_FLAGS} -g")
+-    else()
+-      set(C_CXX_FLAGS "${C_CXX_FLAGS} -ggdb")
+-    endif()
+     set(C_CXX_FLAGS "${C_CXX_FLAGS} -fno-common -fvisibility=hidden")
+   endif()
+   set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${C_CXX_FLAGS}")
+@@ -268,7 +262,6 @@ if(FIPS_DELOCATE OR NOT OPENSSL_NO_ASM)
+   if(WIN32 AND CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64|amd64|x86|i[3-6]86")
+     enable_language(ASM_NASM)
+     set(OPENSSL_NASM TRUE)
+-    set(CMAKE_ASM_NASM_FLAGS "${CMAKE_ASM_NASM_FLAGS} -gcv8")
+   else()
+     enable_language(ASM)
+     if (NOT OPENSSL_NO_ASM)
+@@ -277,10 +270,6 @@ if(FIPS_DELOCATE OR NOT OPENSSL_NO_ASM)
+     if(NOT WIN32)
+       set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} -Wa,--noexecstack")
+     endif()
+-    # Clang's integrated assembler does not support debug symbols.
+-    if(NOT CMAKE_ASM_COMPILER_ID MATCHES "Clang")
+-      set(CMAKE_ASM_FLAGS "${CMAKE_ASM_FLAGS} -Wa,-g")
+-    endif()
+   endif()
+ endif()
+ 
+@@ -442,7 +431,9 @@ if(CMAKE_COMPILER_IS_GNUCXX OR CLANG)
      # clang-cl sets different default warnings than clang. It also treats -Wall
      # as -Weverything, to match MSVC. Instead -W3 is the alias for -Wall.
      # See http://llvm.org/viewvc/llvm-project?view=revision&revision=319116
@@ -13,7 +45,7 @@ index bab3d89dd..31be174ce 100644
    else()
      list(APPEND C_CXX_WARNINGS -Wall)
    endif()
-@@ -761,8 +763,6 @@ if(FIPS)
+@@ -761,8 +752,6 @@ if(FIPS)
    target_link_libraries(entropy_modulewrapper crypto)
  endif()
  
@@ -22,7 +54,7 @@ index bab3d89dd..31be174ce 100644
  
  if(BUILD_TESTING)
    add_executable(generate_mldsa_certs pki/testdata/verify_unittest/generate_mldsa_certs.cc)
-@@ -864,7 +864,6 @@ endif()
+@@ -864,7 +853,6 @@ endif()
  
  if(INSTALL_ENABLED)
    install(TARGETS crypto ssl EXPORT OpenSSLTargets)
