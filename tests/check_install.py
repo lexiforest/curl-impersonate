@@ -10,11 +10,25 @@ import tempfile
 
 SOURCE = r"""
 #include <curl/curl.h>
+#include <curl-impersonate/decompress.h>
 #include <string.h>
 
 int main(void)
 {
     CURL *curl;
+    int encoding;
+    for(encoding = CURL_DECOMPRESS_GZIP; encoding <= CURL_DECOMPRESS_ZSTD;
+        ++encoding) {
+        CURL_DECOMPRESS *decoder = curl_decompress_create(encoding);
+        CURL_DECOMPRESS_IN_BUFFER input = {NULL, 0, 0};
+        char buffer[1];
+        CURL_DECOMPRESS_OUT_BUFFER output = {buffer, sizeof(buffer), 0};
+        if(!decoder || curl_decompress_error(decoder) ||
+           curl_decompress_stream(decoder, &output, &input) !=
+             CURL_DECOMPRESS_NEEDS_MORE_INPUT)
+            return 1;
+        curl_decompress_free(decoder);
+    }
     CURLcode result = curl_global_init(CURL_GLOBAL_DEFAULT);
     if(result != CURLE_OK)
         return (int)result;

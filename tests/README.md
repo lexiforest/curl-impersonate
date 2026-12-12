@@ -75,6 +75,34 @@ cd tests
 python -m pytest test_impersonate.py::test_tls_client_hello_smoke --install-dir <install-prefix> -v
 ```
 
+### Streaming decoder bridge tests
+
+The installed `curl-impersonate/decompress.h` exposes one `curl_decompress_*`
+streaming interface for gzip, zlib-wrapped and raw deflate, Brotli, and zstd,
+backed by the bundled libraries. Select the encoding with
+`curl_decompress_create`, call `curl_decompress_stream` with the same buffer
+types and status handling for every encoding, inspect `curl_decompress_error`
+on failure, and release the handle with `curl_decompress_free`.
+Consumers such as curl_cffi can disable libcurl's HTTP content decoding,
+retain the raw response, and decode it on demand without Python compression
+dependencies, including Python's optional zlib module. The header documents
+buffer ownership, return values, and EOF
+handling. Static consumers must define `CURL_DECOMPRESS_STATIC` on Windows.
+
+Test the exported shared-library API with fixed compressed frames (no Python
+compression modules are required):
+
+```sh
+python3 -m pytest tests/test_decompress.py --install-dir <install-prefix> -v
+python3 tests/check_install.py --prefix <install-prefix>
+```
+
+The first command uses one decoding loop across all formats and covers chunked
+input, bounded output, empty frames and buffers, concatenated gzip members and
+zstd frames, skippable frames, trailing bytes, checksum errors, and truncation.
+The second also compiles C consumers of the installed header against both
+shared and static libraries using installed development metadata on POSIX.
+
 ### WebSocket smoke tests
 
 Run just the WebSocket tests against an installed build on Linux or macOS:
