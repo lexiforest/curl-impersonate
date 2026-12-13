@@ -1490,55 +1490,49 @@ index 2d77b1cb6d..7d105dcd08 100644
  #endif /* !CURL_DISABLE_HTTP && USE_HTTP3 && CURL_DISABLE_PROXY */
  #ifdef USE_SSL
 diff --git a/lib/cf-socket.c b/lib/cf-socket.c
-index 68f7f88e9d..8ec209881e 100644
+index 68f7f88e9d..8795400a26 100644
 --- a/lib/cf-socket.c
 +++ b/lib/cf-socket.c
-@@ -1182,6 +1182,53 @@ static CURLcode set_remote_ip(struct Curl_cfilter *cf,
+@@ -1182,6 +1182,47 @@ static CURLcode set_remote_ip(struct Curl_cfilter *cf,
    return CURLE_OK;
  }
  
-+static bool is_internal_ip(const char *ip, int family)
++/* Check native and IPv4-mapped addresses in network byte order. */
++static bool is_internal_ipv4(const unsigned char *addr)
 +{
-+  if(family == AF_INET) {
-+    unsigned int addr;
-+    if(1 != curlx_inet_pton(AF_INET, ip, &addr))
-+      return FALSE;
-+    addr = ntohl(addr);
-+    /* 127.0.0.0/8 */
-+    if((addr >> 24) == 127)
-+      return TRUE;
-+    /* 10.0.0.0/8 */
-+    if((addr >> 24) == 10)
-+      return TRUE;
-+    /* 172.16.0.0/12 */
-+    if((addr >> 20) == 0xac1) /* 172.16-31 */
-+      return TRUE;
-+    /* 192.168.0.0/16 */
-+    if((addr >> 16) == 0xc0a8)
-+      return TRUE;
-+    /* 169.254.0.0/16 */
-+    if((addr >> 16) == 0xa9fe)
-+      return TRUE;
++  return (!addr[0] && !addr[1] && !addr[2] && !addr[3]) || /* 0.0.0.0/32 */
++    addr[0] == 127 ||                                      /* 127.0.0.0/8 */
++    addr[0] == 10 ||                                       /* 10.0.0.0/8 */
++    (addr[0] == 172 && addr[1] >= 16 && addr[1] <= 31) ||  /* 172.16.0.0/12 */
++    (addr[0] == 192 && addr[1] == 168) ||                  /* 192.168.0.0/16 */
++    (addr[0] == 169 && addr[1] == 254);                    /* 169.254.0.0/16 */
++}
++
++static bool is_internal_ip(const struct sockaddr *sa)
++{
++  if(sa->sa_family == AF_INET) {
++    const struct sockaddr_in *sa4 =
++      (const struct sockaddr_in *)(const void *)sa;
++    return is_internal_ipv4((const unsigned char *)&sa4->sin_addr.s_addr);
 +  }
 +#ifdef USE_IPV6
-+  else if(family == AF_INET6) {
-+    unsigned char addr[16];
-+    if(1 != curlx_inet_pton(AF_INET6, ip, addr))
-+      return FALSE;
-+    /* ::1/128 */
-+    {
-+      static const unsigned char loopback[16] = {
-+        0,0,0,0, 0,0,0,0, 0,0,0,0, 0,0,0,1
-+      };
-+      if(!memcmp(addr, loopback, 16))
-+        return TRUE;
-+    }
-+    /* fc00::/7 - unique local */
-+    if((addr[0] & 0xfe) == 0xfc)
-+      return TRUE;
-+    /* fe80::/10 - link-local */
-+    if(addr[0] == 0xfe && (addr[1] & 0xc0) == 0x80)
-+      return TRUE;
++  if(sa->sa_family == AF_INET6) {
++    const struct sockaddr_in6 *sa6 =
++      (const struct sockaddr_in6 *)(const void *)sa;
++    const unsigned char *addr = sa6->sin6_addr.s6_addr;
++    /* ::ffff:0:0/96 - IPv4-mapped IPv6 addresses */
++    static const unsigned char mapped_prefix[12] = {
++      0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff
++    };
++    unsigned int scope;
++
++    if(!memcmp(addr, mapped_prefix, sizeof(mapped_prefix)))
++      return is_internal_ipv4(addr + sizeof(mapped_prefix));
++
++    scope = Curl_ipv6_scope(sa);
++    return scope == IPV6_SCOPE_NODELOCAL || /* ::1/128 - loopback */
++      scope == IPV6_SCOPE_UNIQUELOCAL ||    /* fc00::/7 - unique local */
++      scope == IPV6_SCOPE_LINKLOCAL;        /* fe80::/10 - link-local */
 +  }
 +#endif
 +  return FALSE;
@@ -1547,14 +1541,14 @@ index 68f7f88e9d..8ec209881e 100644
  /* to figure out the type of the socket safely, remove the possibly ORed
     bits before comparing */
  static int cf_socktype(int x)
-@@ -1277,6 +1324,16 @@ static CURLcode cf_socket_open(struct Curl_cfilter *cf,
+@@ -1277,6 +1318,16 @@ static CURLcode cf_socket_open(struct Curl_cfilter *cf,
    if(result)
      goto out;
  
 +  /* curl-impersonate: SSRF protection, reject internal IPs on redirect */
 +  if(data->set.http_follow_mode == CURLFOLLOW_SAFE &&
 +     data->state.this_is_a_follow &&
-+     is_internal_ip(ctx->ip.remote_ip, ctx->addr.family)) {
++     is_internal_ip(&ctx->addr.curl_sa_addr)) {
 +    failf(data, "Redirect to internal IP %s rejected (SSRF protection)",
 +          ctx->ip.remote_ip);
 +    result = CURLE_COULDNT_CONNECT;

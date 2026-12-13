@@ -10,8 +10,10 @@ import subprocess
 import tempfile
 import itertools
 import asyncio
+import threading
 import time
 from collections.abc import AsyncIterator, Collection, Iterator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any, TypedDict, cast
 
 import yaml
@@ -345,6 +347,62 @@ def _assert_partial_tls_signature(
             assert observed == value, (
                 f"TLS {extension['type']}.{field}: {observed!r} != {value!r}"
             )
+
+
+@pytest.mark.parametrize(
+    "mode, host",
+    [
+        ("--location-safe", "127.0.0.1"),
+        ("--location-safe", "0.0.0.0"),
+        ("--location-safe", "[::1]"),
+        ("--location-safe", "[::ffff:127.0.0.1]"),
+        ("--location-safe", "[::ffff:7f00:1]"),
+        ("--location-safe", "[::ffff:0:0]"),
+        ("--location", "127.0.0.1"),
+    ],
+)
+def test_redirect_policy(pytestconfig: pytest.Config, mode: str, host: str) -> None:
+    if host.startswith("[") and not socket.has_ipv6:
+        pytest.skip("IPv6 unavailable")
+    binary = "curl-impersonate.exe" if sys.platform == "win32" else "curl-impersonate"
+    curl = pathlib.Path(pytestconfig.getoption("install_dir")) / "bin" / binary
+    requests: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            requests.append(self.path)
+            if self.path == "/start":
+                self.send_response(302)
+                self.send_header("Location", f"http://{host}:{port}/end")
+            else:
+                self.send_response(200)
+            # Force a new connection even when the redirect uses the same host.
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        port = server.server_port
+        thread = threading.Thread(target=server.serve_forever, args=(0.05,))
+        thread.start()
+        try:
+            result = subprocess.run(
+                [
+                    str(curl.resolve()), "--disable", "--noproxy", "*", mode,
+                    "--max-time", "5", f"http://127.0.0.1:{port}/start",
+                ],
+                capture_output=True, text=True, timeout=10,
+            )
+        finally:
+            server.shutdown()
+            thread.join()
+
+    if mode == "--location-safe":
+        assert requests == ["/start"]
+        assert result.returncode == 7, result.stderr
+        assert "Redirect to internal IP" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert requests == ["/start", "/end"]
 
 
 @pytest.mark.parametrize("profile", ["chrome152", "chrome152_macos", "chrome154"])
