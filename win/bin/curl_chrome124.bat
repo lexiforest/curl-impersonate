@@ -23,6 +23,7 @@
     -H "Accept-Language: en-US,en;q=0.9" ^
     -H "Priority: u=0, i" ^
     --split-cookies ^
+    --redirect-reorder-client-hints ^
     --http2 ^
     --http2-settings "1:65536;2:0;4:6291456;6:262144" ^
     --http2-window-update 15663105 ^

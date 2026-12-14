@@ -542,6 +542,32 @@ def test_chromium_preset_keeps_client_hints_lowercase(profile, client):
     ]
 
 
+@pytest.mark.parametrize("client,override,expected", [
+    ("chrome", None, True),
+    ("Edge", None, True),
+    ("chrome", False, False),
+    ("firefox", None, None),
+    ("safari", None, None),
+    ("example", True, True),
+])
+def test_redirect_reorder_client_hints(profile, client, override, expected):
+    fp = profile["fingerprint"]
+    fp.update(client=client, http_version="v2", tls_version="1.2",
+              split_cookies=True, form_boundary="webkit")
+    if override is not None:
+        fp["redirect_reorder_client_hints"] = override
+    original = copy.deepcopy(profile)
+    preset = generator.render_preset(profile, "example", 32)
+    if expected is None:
+        assert "redirect_reorder_client_hints" not in preset
+    else:
+        # Same position as the hand-written curl-chrome presets.
+        assert ("    .split_cookies = true,\n"
+                f"    .redirect_reorder_client_hints = {str(expected).lower()},\n"
+                '    .form_boundary = "webkit",\n') in preset
+    assert profile == original
+
+
 @pytest.mark.parametrize("client", ["safari", "okhttp", "example"])
 def test_other_clients_preserve_input_header_spelling(profile, client):
     fp = profile["fingerprint"]

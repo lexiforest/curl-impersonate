@@ -176,6 +176,15 @@ def tls_grease_sigalgs_enabled(fp):
     return version is not None and version >= 152
 
 
+def redirect_reorder_client_hints_enabled(fp):
+    """Honor captured overrides, otherwise use Chromium's redirect header order."""
+    if "redirect_reorder_client_hints" in fp:
+        return fp["redirect_reorder_client_hints"]
+    # Chromium re-adds client hints behind Sec-Fetch-* on followed navigation
+    # redirects (NavigationRequest::OnRedirectChecksComplete).
+    return fp.get("client", "").lower() in ("chrome", "edge")
+
+
 def tls_trust_anchors_permute(fp):
     """Match curl's sorted default, except for Chrome 152/153 presets."""
     if "tls_trust_anchors_permute" in fp:
@@ -257,6 +266,7 @@ def render_preset(profile, target, limit):
             if source == "tls_ech":
                 value = value or None
             emit(dest, value)
+    reorder_client_hints = redirect_reorder_client_hints_enabled(fp)
     for key in (
         "tls_session_ticket", "tls_permute_extensions", "tls_grease",
         "tls_use_new_alps_codepoint", "tls_signed_cert_timestamps",
@@ -264,9 +274,12 @@ def render_preset(profile, target, limit):
         "http2_settings", "http2_window_update", "http2_pseudo_headers_order",
         "http2_no_priority", "http3_settings", "http3_pseudo_headers_order",
         "http3_tls_extension_order", "quic_transport_parameters",
-        "split_cookies", "form_boundary",
+        "split_cookies", "redirect_reorder_client_hints", "form_boundary",
     ):
-        if key in fp:
+        if key == "redirect_reorder_client_hints":
+            if reorder_client_hints or key in fp:
+                emit(key, reorder_client_hints)
+        elif key in fp:
             value = fp[key]
             if key in ("tls_record_size_limit", "tls_key_shares_limit"):
                 value = value or 0

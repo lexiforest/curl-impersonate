@@ -277,6 +277,15 @@ Redirects
   redirected requests, not to the initial URL.
   Command line: ``--location-safe`` / ``--no-location-safe``.
 
+``CURLOPT_REDIRECT_REORDER_CLIENT_HINTS`` (long)
+  On followed navigation redirects (``Sec-Fetch-Mode: navigate`` or no
+  ``Sec-Fetch-Mode`` header), moves the client hint headers behind
+  ``Sec-Fetch-*`` and in front of ``Referer``, ``Accept-Encoding``,
+  ``Accept-Language``, ``Cookie`` and ``Priority``, like Chrome does. Enabled
+  for Chrome and Edge targets.
+  Command line: ``--redirect-reorder-client-hints`` /
+  ``--no-redirect-reorder-client-hints``.
+
 Transfer Information
 --------------------
 
