@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+
+if(NOT TARGET CurlImpersonate::libcurl_shared)
+  add_library(CurlImpersonate::libcurl_shared SHARED IMPORTED)
+  set_target_properties(CurlImpersonate::libcurl_shared PROPERTIES
+    IMPORTED_LOCATION
+      "@PACKAGE_CMAKE_INSTALL_LIBDIR@/libcurl-impersonate.so"
+    INTERFACE_INCLUDE_DIRECTORIES
+      "@PACKAGE_CMAKE_INSTALL_INCLUDEDIR@")
+endif()
+
+check_required_components(CurlImpersonate)
