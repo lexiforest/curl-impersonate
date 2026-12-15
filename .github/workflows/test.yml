@@ -17,16 +17,28 @@ permissions:
 
 jobs:
   test-linux:
-    name: (x86_64-linux-gnu) Build and run tests
-    runs-on: ubuntu-latest
+    name: (${{ matrix.host }}) Build and run tests
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            arch: x86_64
+            host: x86_64-linux-gnu
+            zig_target: x86_64-linux-gnu.2.17.0
+          - os: ubuntu-24.04-arm
+            arch: aarch64
+            host: aarch64-linux-gnu
+            zig_target: aarch64-linux-gnu.2.17.0
     env:
       CC: ${{ github.workspace }}/zigshim/cc
       CXX: ${{ github.workspace }}/zigshim/cxx
       AR: ${{ github.workspace }}/zigshim/ar
-      ZIG_FLAGS: -target x86_64-linux-gnu.2.17.0
+      ZIG_FLAGS: -target ${{ matrix.zig_target }}
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v2
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -50,7 +62,7 @@ jobs:
           install_dir="${{ runner.temp }}/install"
           mkdir -p "$install_dir"
           cmake_args="-DCMAKE_INSTALL_PREFIX=$install_dir"
-          cmake_args="$cmake_args -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=x86_64"
+          cmake_args="$cmake_args -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=${{ matrix.arch }}"
           cmake_args="$cmake_args -DCURL_CA_PATH=/etc/ssl/certs -DCURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt"
           make prepare-libidn2 BUILD_DIR=build
           make configure BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
@@ -59,7 +71,7 @@ jobs:
           make install BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
           python3 tests/check_install.py --prefix "$install_dir"
 
-      - uses: actions/setup-python@v4
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.10'
 
@@ -78,7 +90,53 @@ jobs:
           cd tests
           # sudo is needed for capturing packets
           python_bin=$(which python3)
-          capture_interface=$(ip -o route get 1.1.1.1 | awk '{for (i=1; i<=NF; i++) if ($i == "dev") {print $(i+1); exit}}')
-          test -n "$capture_interface"
-          echo "Capturing traffic on $capture_interface"
-          sudo $python_bin -m pytest . --log-cli-level DEBUG --install-dir ${{ runner.temp }}/install --capture-interface "$capture_interface"
+          sudo $python_bin -m pytest . --log-cli-level DEBUG --install-dir ${{ runner.temp }}/install
+
+  test-macos:
+    name: (arm64-macos) Build and run tests
+    # Same runners as the macOS build in build.yml; fork pull requests use a
+    # fresh Mac without NoMac's persistent disk.
+    runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'nomac' || 'nomac-cache' }}
+    # A hung test must not hold the shared Mac for the 6 hour default.
+    timeout-minutes: 30
+    concurrency:
+      group: test-${{ github.ref }}-arm64-macos
+      cancel-in-progress: true
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install macOS dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_CLEANUP: '1'
+        run: |
+          brew install pkg-config make cmake ninja
+          # More dependencies for the tests
+          brew install tcpdump nghttp2
+
+      - name: Build curl-impersonate
+        run: |
+          set -e
+          install_dir="${{ runner.temp }}/install"
+          mkdir -p "$install_dir"
+          cmake_args="-G Ninja -DCMAKE_INSTALL_PREFIX=$install_dir"
+          gmake configure BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+          gmake build BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+          gmake checkbuild BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+          gmake install BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+
+      # actions/setup-python needs the GitHub-hosted tool cache, which NoMac
+      # does not have; use Homebrew's Python in a venv instead.
+      - name: Install dependencies for the tests script
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install -r tests/requirements.txt
+
+      - name: Run the tests
+        run: |
+          cd tests
+          # sudo is needed for capturing packets
+          sudo "$RUNNER_TEMP/venv/bin/python" -m pytest . --log-cli-level DEBUG --install-dir ${{ runner.temp }}/install

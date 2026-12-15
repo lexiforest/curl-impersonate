@@ -125,7 +125,7 @@ jobs:
     steps:
       - &checkout
         name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up zig
         if: matrix.platform == 'linux'
@@ -343,7 +343,7 @@ jobs:
 
       - &upload-target
         name: Upload artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: artifacts.${{ matrix.host_label }}
           compression-level: 0
@@ -357,7 +357,7 @@ jobs:
     outputs:
       changed: ${{ steps.diff.outputs.changed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Check for Apple build changes
@@ -433,7 +433,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Cache verified upstream archives
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             build/*-prefix/src/*.tar.gz
@@ -443,7 +443,7 @@ jobs:
           restore-keys: apple-downloads-v1-
 
       - name: Cache Apple compiler objects
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/ccache
           key: apple-ccache-${{ matrix.host_label }}-${{ env.APPLE_TOOLCHAIN }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'patches/**', 'include/**', 'src/**', '.github/apple-toolchain.cmake', '.github/workflows/build.yml') }}
@@ -479,7 +479,7 @@ jobs:
 
       - name: Upload iOS slice artifact
         if: matrix.platform == 'ios'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ios-slice.${{ matrix.host_label }}
           path: ${{ runner.temp }}/ios-slice
@@ -555,7 +555,7 @@ jobs:
 
       - name: Check out the repo
         if: ${{ !matrix.release_only || startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Start FreeBSD VM
         uses: vmactions/freebsd-vm@v1
@@ -637,7 +637,7 @@ jobs:
 
       - name: Upload ${{ matrix.os }} artifacts
         if: ${{ !matrix.release_only || startsWith(github.ref, 'refs/tags/') }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: artifacts.${{ matrix.host_label }}
           path: artifacts/*.tar.gz
@@ -649,19 +649,19 @@ jobs:
     needs: build-apple-release
     steps:
       - name: Download device slice
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ios-slice.arm64-apple-ios
           path: ${{ runner.temp }}/ios/device
 
       - name: Download simulator slice
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ios-slice.arm64-apple-ios-simulator
           path: ${{ runner.temp }}/ios/simulator-arm64
 
       - name: Download Intel simulator slice
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: ios-slice.x86_64-apple-ios-simulator
           path: ${{ runner.temp }}/ios/simulator-x86_64
@@ -692,7 +692,7 @@ jobs:
           fi
 
       - name: Upload XCFramework artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: artifacts.ios-xcframework
           compression-level: 0
