@@ -129,10 +129,10 @@ The existing CI and Docker `pytest` runs discover these tests automatically.
 
 ## How the tests work
 For each supported browser, the following tests are performed:
-* A packet capture is started while `curl-impersonate` is run with the relevant wrapper script. The Client Hello message is extracted from the capture and compared against the known signature of the browser.
-* `curl-impersonate` is run, connecting to a local `nghttpd` server (a simple HTTP/2 server). The HTTP/2 pseudo-headers and headers are extracted from the output log of `nghttpd` and compared to the known headers of the browser.
+* A packet capture is started on the loopback interface while `curl-impersonate` is run with the relevant wrapper script against a local `nghttpd` server (a simple HTTP/2 server with TLS). The Client Hello message is extracted from the capture and compared against the known signature of the browser. Capturing against a local server keeps the test independent of external websites, and loopback traffic is never fragmented, so even large Client Hello messages (e.g. with post-quantum key shares) are parsed reliably.
+* `curl-impersonate` is run, connecting to the same local `nghttpd` server. The HTTP/2 pseudo-headers and headers are extracted from the output log of `nghttpd` and compared to the known headers of the browser.
 * HTTP/3-enabled profiles connect to `https://fp.impersonate.pro/api/http3` with both the wrapper and the `CURL_IMPERSONATE`/`LD_PRELOAD` libcurl path. Stable HTTP/3, QUIC, header, and QUIC TLS fields are compared with the profile's `http3` section in `signatures/`.
-* `curl-impersonate` connects to the same HTTP/3 endpoint through a local SOCKS5 UDP proxy. Both `--http3` and `--http3-only` are tested with local (`socks5`) and proxy-side (`socks5h`) DNS resolution.
+* `curl-impersonate` connects to the same HTTP/3 endpoint through a local SOCKS5 UDP proxy. Both `--http3` and `--http3-only` are tested with local (`socks5`) and proxy-side (`socks5h`) DNS resolution. These two HTTP/3 endpoint tests are the only ones that require internet access; they are marked with the `remote` pytest marker and can be skipped with `pytest -m "not remote"`.
 * The same HTTP/3 clients connect in fallback mode to the local HTTP/2-only server, and the resulting HTTP/2 signature is checked.
 
 ## What's missing
