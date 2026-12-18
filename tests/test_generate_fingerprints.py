@@ -170,6 +170,40 @@ def test_tls_grease_sigalgs_browser_default(profile, client, version, enabled):
     assert profile == original
 
 
+@pytest.mark.parametrize("client,version,expected", [
+    ("chrome", "154.0.0.0", True),
+    ("chrome", "145", True),
+    ("firefox", "147.0", False),
+    ("example", "1", False),
+])
+def test_chrome_http3_quic_defaults(profile, client, version, expected):
+    fp = profile["fingerprint"]
+    fp.update(http_version="v2", tls_version="1.2", client=client, client_version=version)
+    preset = generator.render_preset(profile, "example", 32)
+    algs = ":".join(generator.CHROME_HTTP3_SIG_HASH_ALGS)
+    assert (f'.http3_sig_hash_algs = "{algs}",' in preset) is expected
+    assert ('.quic_cid_length = "webkit",' in preset) is expected
+    assert (".quic_initial_packet_number = 1," in preset) is expected
+
+
+def test_chrome_http3_quic_defaults_yield_to_profile(profile):
+    fp = profile["fingerprint"]
+    fp.update(http_version="v2", tls_version="1.2", client="chrome", client_version="154",
+              http3_tls_signature_hashes=["ecdsa_secp256r1_sha256"],
+              quic_cid_length="firefox", quic_initial_packet_number=-1)
+    preset = generator.render_preset(profile, "example", 32)
+    assert '.http3_sig_hash_algs = "ecdsa_secp256r1_sha256",' in preset
+    assert '.quic_cid_length = "firefox",' in preset
+    assert ".quic_initial_packet_number = -1," in preset
+    assert preset.count(".quic_cid_length") == 1
+
+    del fp["quic_transport_parameters"]
+    for key in ("http3_tls_signature_hashes", "quic_cid_length", "quic_initial_packet_number"):
+        del fp[key]
+    preset = generator.render_preset(profile, "example", 32)
+    assert "quic_" not in preset and "http3_sig_hash_algs" not in preset
+
+
 @pytest.mark.parametrize("missing", ["extension", "hashes"])
 def test_tls_grease_sigalgs_requires_algorithms(profile, missing):
     fp = profile["fingerprint"]
