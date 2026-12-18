@@ -45,11 +45,12 @@ TCP TLS signature expectation use the same value; HTTP/3 is unaffected.
 Other clients and older or unknown Chrome versions require an explicit option
 to enable signature-algorithm GREASE.
 
-When ``redirect_reorder_client_hints`` is absent, the generator enables it for
-Chrome and Edge profiles, matching Chromium's header order on followed
-navigation redirects, and emits it next to ``split_cookies`` in the C preset.
-An explicit ``true`` or ``false`` overrides this default. Other clients require
-an explicit option.
+``redirect_header_order`` is the comma-separated header order captured after a
+redirect and becomes ``http_headers_redirected`` next to ``split_cookies`` in
+the C preset. When it is absent, Chrome and Edge profiles derive it from
+``header_order`` by moving the ``sec-ch-*`` headers behind the last
+``sec-fetch-*`` header, as Chromium does on followed navigation redirects. An
+explicit ``null`` omits it. Other clients require an explicit value.
 
 Trust anchor IDs are sorted by their encoded bytes by default. Chrome 152/153
 use shuffled order; Chrome 154 and newer use sorted order. An explicit

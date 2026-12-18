@@ -176,13 +176,23 @@ def tls_grease_sigalgs_enabled(fp):
     return version is not None and version >= 152
 
 
-def redirect_reorder_client_hints_enabled(fp):
-    """Honor captured overrides, otherwise use Chromium's redirect header order."""
-    if "redirect_reorder_client_hints" in fp:
-        return fp["redirect_reorder_client_hints"]
+def redirect_header_order(fp):
+    """Honor the captured redirect order, otherwise derive Chromium's."""
+    if "redirect_header_order" in fp:
+        return fp["redirect_header_order"]
+    order = fp.get("header_order")
+    if fp.get("client", "").lower() not in ("chrome", "edge") or not order:
+        return None
     # Chromium re-adds client hints behind Sec-Fetch-* on followed navigation
     # redirects (NavigationRequest::OnRedirectChecksComplete).
-    return fp.get("client", "").lower() in ("chrome", "edge")
+    names = [name.strip() for name in order.split(",") if name.strip()]
+    hints = [name for name in names if name.lower().startswith("sec-ch-")]
+    rest = [name for name in names if not name.lower().startswith("sec-ch-")]
+    fetch = [i for i, name in enumerate(rest)
+             if name.lower().startswith("sec-fetch-")]
+    if not hints or not fetch:
+        return None
+    return ",".join(rest[:fetch[-1] + 1] + hints + rest[fetch[-1] + 1:])
 
 
 def tls_trust_anchors_permute(fp):
@@ -266,7 +276,6 @@ def render_preset(profile, target, limit):
             if source == "tls_ech":
                 value = value or None
             emit(dest, value)
-    reorder_client_hints = redirect_reorder_client_hints_enabled(fp)
     for key in (
         "tls_session_ticket", "tls_permute_extensions", "tls_grease",
         "tls_use_new_alps_codepoint", "tls_signed_cert_timestamps",
@@ -274,11 +283,12 @@ def render_preset(profile, target, limit):
         "http2_settings", "http2_window_update", "http2_pseudo_headers_order",
         "http2_no_priority", "http3_settings", "http3_pseudo_headers_order",
         "http3_tls_extension_order", "quic_transport_parameters",
-        "split_cookies", "redirect_reorder_client_hints", "form_boundary",
+        "split_cookies", "http_headers_redirected", "form_boundary",
     ):
-        if key == "redirect_reorder_client_hints":
-            if reorder_client_hints or key in fp:
-                emit(key, reorder_client_hints)
+        if key == "http_headers_redirected":
+            value = redirect_header_order(fp)
+            if value:
+                emit(key, value)
         elif key in fp:
             value = fp[key]
             if key in ("tls_record_size_limit", "tls_key_shares_limit"):
