@@ -277,6 +277,15 @@ Redirects
   redirected requests, not to the initial URL.
   Command line: ``--location-safe`` / ``--no-location-safe``.
 
+``CURLOPT_HTTPHEADERS_REDIRECTED`` (string)
+  Comma-separated order for normal HTTP headers on followed redirects, in the
+  format of ``CURLOPT_HTTPHEADER_ORDER``. When set, every request after the
+  first uses it instead of ``CURLOPT_HTTPHEADER_ORDER`` and
+  ``CURLOPT_HTTP3_HTTPHEADER_ORDER``. Chrome and Edge targets set it, as
+  Chrome moves the client hints behind ``Sec-Fetch-*`` on followed navigation
+  redirects.
+  Command line: ``--http-headers-redirected <headers>``.
+
 Transfer Information
 --------------------
 
