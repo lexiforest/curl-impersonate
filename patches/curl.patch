@@ -3650,10 +3650,10 @@ index c3270da1cc..807f0ad6ae 100644
   * Store nghttp2 version info in this buffer.
 diff --git a/lib/impersonate.c b/lib/impersonate.c
 new file mode 100644
-index 0000000000..ce68a1f47d
+index 0000000000..d3f851105a
 --- /dev/null
 +++ b/lib/impersonate.c
-@@ -0,0 +1,3003 @@
+@@ -0,0 +1,3018 @@
 +#include "curl_setup.h"
 +#include <curl/curl.h>
 +#include "impersonate.h"
@@ -4708,6 +4708,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .alpn = true,
@@ -4733,6 +4734,8 @@ index 0000000000..ce68a1f47d
 +    .quic_transport_parameters = "5:6291456;12584:0x4f524947;8:100;9:103;17:1@1,GREASE;6:6291456;GREASE;1:30000;4:15728640;7:6291456;3:1472;15:AUTO;32:65536",
 +    .split_cookies = true,
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4775,6 +4778,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .alpn = true,
@@ -4800,6 +4804,8 @@ index 0000000000..ce68a1f47d
 +    .quic_transport_parameters = "5:6291456;12584:0x4f524947;8:100;9:103;17:1@1,GREASE;6:6291456;GREASE;1:30000;4:15728640;7:6291456;3:1472;15:AUTO;32:65536",
 +    .split_cookies = true,
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4842,6 +4848,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
@@ -4870,6 +4877,8 @@ index 0000000000..ce68a1f47d
 +    .quic_transport_parameters = "12584:0x4f524947;15:AUTO;GREASE;4:15728640;32:65536;5:6291456;9:103;1:30000;6:6291456;7:6291456;17:1@1,GREASE;3:1472;8:100",
 +    .split_cookies = true,
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4911,6 +4920,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
@@ -4939,6 +4949,8 @@ index 0000000000..ce68a1f47d
 +    .quic_transport_parameters = "12584:0x4f524947;15:AUTO;GREASE;4:15728640;32:65536;5:6291456;9:103;1:30000;6:6291456;7:6291456;17:1@1,GREASE;3:1472;8:100",
 +    .split_cookies = true,
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4980,6 +4992,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "44947.2.1,44947.2.6,44947.2.13,44947.2.14,44947.2.15,44947.2.18,44947.2.19,44947.2.20,52580.200109.1.7,52580.200109.1.8,52580.200109.1.9,52580.200109.1.10,52580.200109.1.11,52580.200109.1.12,52580.200109.1.13,52580.200109.1.18,52580.200109.1.19,11129.9.1,11129.9.4,11129.9.5,11129.9.6,11129.9.7,11129.9.8,11129.9.10,11129.9.11,11129.9.12,11129.9.13,11129.9.15",
@@ -5006,6 +5019,8 @@ index 0000000000..ce68a1f47d
 +    .quic_transport_parameters = "5:6291456;8:100;7:6291456;4:15728640;17:1@GREASE,1;15:AUTO;3:1472;6:6291456;12584:0x4f524947;9:103;GREASE;1:30000;32:65536",
 +    .split_cookies = true,
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .tls_grease_sigalgs = true,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
