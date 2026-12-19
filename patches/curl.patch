@@ -14060,7 +14060,7 @@ index 69554ee490..d0052604bd 100644
  # if unit tests are enabled, build a static library to link them with
  if BUILD_UNITTESTS
 diff --git a/src/config2setopts.c b/src/config2setopts.c
-index 736cdd3db1..d4db2a9a03 100644
+index 736cdd3db1..42b57ca711 100644
 --- a/src/config2setopts.c
 +++ b/src/config2setopts.c
 @@ -403,6 +403,9 @@ static CURLcode ssl_setopts(struct OperationConfig *config, CURL *curl)
@@ -14166,7 +14166,7 @@ index 736cdd3db1..d4db2a9a03 100644
  
    return result;
  }
-@@ -713,6 +782,87 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
+@@ -713,6 +782,88 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
    if(config->hsts)
      MY_SETOPT_STR(curl, CURLOPT_HSTS, config->hsts);
  
@@ -14242,8 +14242,9 @@ index 736cdd3db1..d4db2a9a03 100644
 +                  CURLOPT_QUIC_CID_LENGTH,
 +                  config->quic_cid_length);
 +
-+  my_setopt_long(curl, CURLOPT_QUIC_INITIAL_PACKET_NUMBER,
-+                 config->quic_initial_packet_number);
++  if(config->quic_initial_packet_number >= -1)
++    my_setopt_long(curl, CURLOPT_QUIC_INITIAL_PACKET_NUMBER,
++                   config->quic_initial_packet_number);
 +
 +  if(config->quic_transport_parameters)
 +    my_setopt_str(curl,
@@ -14254,7 +14255,7 @@ index 736cdd3db1..d4db2a9a03 100644
    if(config->expect100timeout_ms > 0)
      my_setopt_long(curl, CURLOPT_EXPECT_100_TIMEOUT_MS,
                     config->expect100timeout_ms);
-@@ -882,6 +1032,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
+@@ -882,6 +1033,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
    if(config->haproxy_clientip)
      MY_SETOPT_STR(curl, CURLOPT_HAPROXY_CLIENT_IP, config->haproxy_clientip);
  
@@ -14265,7 +14266,7 @@ index 736cdd3db1..d4db2a9a03 100644
    MY_SETOPT_STR(curl, CURLOPT_PROXY_KEYPASSWD, config->proxy_key_passwd);
  
    return result;
-@@ -969,11 +1123,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
+@@ -969,11 +1124,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
      my_setopt_bitmask(curl, CURLOPT_HTTPAUTH, config->authtype);
  
    my_setopt_slist(curl, CURLOPT_HTTPHEADER, config->headers);
@@ -14281,7 +14282,7 @@ index 736cdd3db1..d4db2a9a03 100644
    }
  
    MY_SETOPT_STR(curl, CURLOPT_KEYPASSWD, config->key_passwd);
-@@ -1002,6 +1158,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
+@@ -1002,6 +1159,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
    if(result)
      return result;
  
@@ -14296,20 +14297,21 @@ index 736cdd3db1..d4db2a9a03 100644
      my_setopt_long(curl, CURLOPT_MIME_OPTIONS, config->mime_options);
  
 diff --git a/src/tool_cfgable.c b/src/tool_cfgable.c
-index 26b44f8438..a03278b12e 100644
+index 26b44f8438..4e6ea3cb4a 100644
 --- a/src/tool_cfgable.c
 +++ b/src/tool_cfgable.c
-@@ -49,6 +49,9 @@ struct OperationConfig *config_alloc(void)
+@@ -49,6 +49,10 @@ struct OperationConfig *config_alloc(void)
    config->proto_redir_present = FALSE;
    config->proto_default = NULL;
    config->tcp_nodelay = TRUE; /* enabled by default */
 +  config->http3_ssl_permute_extensions =
 +    CURL_HTTP3_SSL_PERMUTE_FALLBACK;
-+  config->quic_initial_packet_number = 0L;
++  /* -2: not given, an impersonation profile keeps its own value */
++  config->quic_initial_packet_number = -2L;
    config->happy_eyeballs_timeout_ms = CURL_HET_DEFAULT;
    config->http09_allowed = FALSE;
    config->ftp_skip_ip = TRUE;
-@@ -100,6 +103,27 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -100,6 +104,27 @@ static void free_config_fields(struct OperationConfig *config)
    curlx_safefree(config->proto_str);
    curlx_safefree(config->proto_redir_str);
  
@@ -14337,7 +14339,7 @@ index 26b44f8438..a03278b12e 100644
    urlnode = config->url_list;
    while(urlnode) {
      struct getout *next = urlnode->next;
-@@ -150,7 +174,7 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -150,7 +175,7 @@ static void free_config_fields(struct OperationConfig *config)
    curlx_safefree(config->etag_save_file);
    curlx_safefree(config->etag_compare_file);
    curlx_safefree(config->ssl_ec_curves);
@@ -14346,7 +14348,7 @@ index 26b44f8438..a03278b12e 100644
    curlx_safefree(config->request_target);
    curlx_safefree(config->customrequest);
    curlx_safefree(config->krblevel);
-@@ -166,6 +190,8 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -166,6 +191,8 @@ static void free_config_fields(struct OperationConfig *config)
    curl_slist_free_all(config->prequote);
  
    curl_slist_free_all(config->headers);
