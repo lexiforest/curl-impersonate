@@ -17,7 +17,7 @@
     -H "Accept-Encoding: gzip, deflate, br" ^
     -H "Accept-Language: en-US,en;q=0.9" ^
     --split-cookies ^
-    --http-headers-redirected "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,accept-language,cookie" ^
+    --http-header-order-redirected "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,accept-language,cookie" ^
     --http2 ^
     --http2-settings "1:65536;2:0;3:1000;4:6291456;6:262144" ^
     --http2-window-update 15663105 ^

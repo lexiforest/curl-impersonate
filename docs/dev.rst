@@ -37,6 +37,12 @@ The fingerprint includes fields such as ``client``, ``client_version``,
 ``http2_settings``, ``http2_pseudo_headers_order``, and ``headers``. Optional
 fields describe TLS extensions, header ordering, HTTP/3, and QUIC.
 
+The generator preserves ``Sec-Fetch-Mode`` and ``Sec-Fetch-Dest`` as supplied
+in each profile. Missing headers stay absent. For a top-level page visit,
+use ``navigate`` and ``document``. A fetch request can use ``cors`` and ``empty``.
+The generator excludes ``Cache-Control`` from default headers, HTTP/2 and
+HTTP/3 signature headers, and all header orders, including redirects.
+
 When ``tls_grease_sigalgs`` is absent, the generator enables it for Chrome 152
 and newer, matching Chromium's default-enabled ``kTlsGreaseSigalgs`` feature
 (`Chromium CL 8027270 <https://chromium-review.googlesource.com/c/chromium/src/+/8027270>`_).
@@ -46,11 +52,13 @@ Other clients and older or unknown Chrome versions require an explicit option
 to enable signature-algorithm GREASE.
 
 ``redirect_header_order`` is the comma-separated header order captured after a
-redirect and becomes ``http_headers_redirected`` next to ``split_cookies`` in
+redirect and becomes ``http_header_order_redirected`` next to ``split_cookies`` in
 the C preset. When it is absent, Chrome and Edge profiles derive it from
 ``header_order`` by moving the ``sec-ch-*`` headers behind the last
 ``sec-fetch-*`` header, as Chromium does on followed navigation redirects. An
-explicit ``null`` omits it. Other clients require an explicit value.
+explicit ``null`` omits it. Desktop ``safari270`` defaults to the order observed
+on Safari 27.3. Other clients require an explicit value. List each header
+name once, including when the capture contains multiple Cookie fields.
 
 Trust anchor IDs are sorted by their encoded bytes by default. Chrome 152/153
 use shuffled order; Chrome 154 and newer use sorted order. An explicit

@@ -559,7 +559,7 @@ CHROME_REDIRECT_ORDER = ("host,upgrade-insecure-requests,user-agent,accept,"
     ("safari", {"redirect_header_order": "user-agent,accept"},
      "user-agent,accept"),
 ])
-def test_http_headers_redirected(profile, client, capture, expected):
+def test_http_header_order_redirected(profile, client, capture, expected):
     fp = profile["fingerprint"]
     fp.update(client=client, http_version="v2", tls_version="1.2",
               header_order=NAVIGATION_ORDER, split_cookies=True,
@@ -567,19 +567,20 @@ def test_http_headers_redirected(profile, client, capture, expected):
     original = copy.deepcopy(profile)
     preset = generator.render_preset(profile, "example", 32)
     if expected is None:
-        assert "http_headers_redirected" not in preset
+        assert "http_header_order_redirected" not in preset
     else:
         # Same position as the hand-written curl-chrome presets.
         assert ("    .split_cookies = true,\n"
-                f'    .http_headers_redirected = "{expected}",\n'
-                '    .form_boundary = "webkit",\n') in preset
+                '    .http_header_order_redirected =\n'
+                f'      "{expected}",\n'
+                '    .form_boundary = "webkit",\n') in preset.replace('"\n      "', '')
     assert profile == original
 
 
-def test_http_headers_redirected_needs_navigation_order(profile):
+def test_http_header_order_redirected_needs_navigation_order(profile):
     fp = profile["fingerprint"]
     fp.update(client="chrome", http_version="v2", tls_version="1.2")
-    assert "http_headers_redirected" not in generator.render_preset(
+    assert "http_header_order_redirected" not in generator.render_preset(
         profile, "example", 32)
 
 
