@@ -39,7 +39,6 @@ signature:
       - 'accept-encoding: gzip, deflate, br, zstd'
       - 'accept-language: en-US,en;q=0.9'
       - 'priority: u=0, i'
-      - 'cache-control: max-age=0'
       pseudo_headers:
       - :method
       - :authority

@@ -277,6 +277,19 @@ Redirects
   redirected requests, not to the initial URL.
   Command line: ``--location-safe`` / ``--no-location-safe``.
 
+``CURLOPT_HTTPHEADER_ORDER_REDIRECTED`` (string)
+  Sets the order of regular headers on followed redirects when the outgoing
+  request includes ``Sec-Fetch-Mode: navigate``. This rule applies to presets,
+  custom fingerprints and explicit overrides. The first request and requests
+  with a missing or different mode keep their usual order.
+
+  The redirect order takes precedence over ``CURLOPT_HTTPHEADER_ORDER`` and
+  ``CURLOPT_HTTP3_HTTPHEADER_ORDER``. A configured WebSocket order takes
+  priority. List each name once, separated by commas, even for repeated
+  headers such as Cookie. Set this option after applying a profile to override
+  its order. Pass ``NULL`` to clear the order on a reused handle.
+  Command line: ``--http-header-order-redirected <headers>``.
+
 Transfer Information
 --------------------
 

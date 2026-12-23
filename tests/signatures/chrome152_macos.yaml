@@ -39,7 +39,6 @@ signature:
       - 'accept-encoding: gzip, deflate, br, zstd'
       - 'accept-language: en-US,en;q=0.9'
       - 'priority: u=0, i'
-      - 'cache-control: max-age=0'
       pseudo_headers:
       - :method
       - :authority
@@ -144,8 +143,8 @@ signature:
         (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36
       accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7
       sec-fetch-site: none
-      sec-fetch-mode: cors
-      sec-fetch-dest: empty
+      sec-fetch-mode: navigate
+      sec-fetch-dest: document
       accept-encoding: gzip, deflate, br, zstd
       accept-language: en-US,en;q=0.9
       priority: u=1, i
