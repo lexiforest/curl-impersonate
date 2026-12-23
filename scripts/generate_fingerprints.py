@@ -221,6 +221,29 @@ def tls_trust_anchors_permute(fp):
     return chrome_major_version(fp) in (152, 153)
 
 
+def validate_chrome_http3(fp, name):
+    """Require the QUIC values observed for this Chrome profile."""
+    if fp.get("client", "").lower() != "chrome":
+        return
+    if not (fp.get("quic_transport_parameters") or fp.get("http3_settings")
+            or fp.get("http_version") == "v3"):
+        return
+
+    errors = []
+    hashes = fp.get("http3_tls_signature_hashes")
+    if not isinstance(hashes, list) or not hashes or not all(
+        isinstance(item, str) and item.strip() for item in hashes
+    ):
+        errors.append("http3_tls_signature_hashes (non-empty list of algorithm names)")
+    if fp.get("quic_cid_length") not in ("webkit", "firefox"):
+        errors.append("quic_cid_length (webkit or firefox)")
+    number = fp.get("quic_initial_packet_number")
+    if type(number) is not int or not -1 <= number <= 2147483647:
+        errors.append("quic_initial_packet_number (integer from -1 to 2147483647)")
+    if errors:
+        raise ValueError(f"{name}: Chrome HTTP/3 fingerprint requires " + ", ".join(errors))
+
+
 def trust_anchor_wire_id(anchor):
     """Encode a dotted relative OID as the bytes used by BoringSSL."""
     if not isinstance(anchor, str) or not re.fullmatch(
@@ -245,6 +268,7 @@ def trust_anchor_wire_id(anchor):
 
 def render_preset(profile, target, limit):
     fp = profile["fingerprint"]
+    validate_chrome_http3(fp, profile.get("name", target))
     fields = {"target": target, "alias": target}
     lines = ["  {"]
 
@@ -324,6 +348,9 @@ def render_preset(profile, target, limit):
             if key == "tls_extension_order" and fp.get("tls_permute_extensions"):
                 value = None
             emit(key, value)
+    for key in ("quic_cid_length", "quic_initial_packet_number"):
+        if fp.get(key) is not None:
+            emit(key, fp[key])
     grease_sigalgs = tls_grease_sigalgs_enabled(fp)
     if grease_sigalgs or "tls_grease_sigalgs" in fp:
         emit("tls_grease_sigalgs", grease_sigalgs)

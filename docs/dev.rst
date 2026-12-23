@@ -67,6 +67,20 @@ directly into the C preset. An omitted preset field defaults to false (sorting).
 TLS expectations include hex-encoded ``trust_anchor_ids`` and use
 ``trust_anchors_permute`` to allow shuffled order only when enabled.
 
+Chrome profiles with ``http_version`` set to ``v3``, HTTP/3 settings or QUIC
+transport parameters must include three fields from the browser's HTTP/3
+capture in ``fingerprint``.
+
+* ``http3_tls_signature_hashes`` lists the algorithm names in the order
+  advertised in the QUIC ClientHello. The TCP list can differ.
+* ``quic_cid_length`` selects the connection ID length profile (``webkit``
+  or ``firefox``) that matches the observed source and destination lengths.
+* ``quic_initial_packet_number`` specifies the first packet number. Values
+  from ``0`` to ``2147483647`` are fixed and ``-1`` selects randomization.
+
+If a required field is missing or ``null``, generation stops before writing
+any files and reports the profile name and affected fields.
+
 The generator consumes structured fingerprint options, not packet captures.
 A profile may additionally supply ``signature.tls_client_hello`` or
 ``signature.http3`` to preserve explicit signature captures.

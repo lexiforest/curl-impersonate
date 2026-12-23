@@ -42,6 +42,9 @@ def profile():
             "http2_pseudo_headers_order": "masp",
             "http3_settings": "1:65536;7:100;GREASE",
             "http3_pseudo_headers_order": "masp",
+            "http3_tls_signature_hashes": ["rsa_pss_rsae_sha256", "ecdsa_secp256r1_sha256"],
+            "quic_cid_length": "webkit",
+            "quic_initial_packet_number": 1,
             "quic_transport_parameters": "12584:0x4f524947;15:AUTO;4:15728640;GREASE",
             "http3_headers": {"user-agent": "example-h3", "cookie": ""},
         },
@@ -168,6 +171,65 @@ def test_tls_grease_sigalgs_browser_default(profile, client, version, enabled):
     assert extension["sig_hash_algs"] == ([-1] if enabled else []) + [1027, 2052]
     assert signature["http3"] == generator.render_http3_signature(original["fingerprint"], 32)
     assert profile == original
+
+
+@pytest.mark.parametrize("key", [
+    "http3_tls_signature_hashes", "quic_cid_length", "quic_initial_packet_number",
+])
+@pytest.mark.parametrize("missing", [True, False], ids=["absent", "null"])
+def test_chrome_http3_requires_captured_options(profile, key, missing):
+    fp = profile["fingerprint"]
+    fp.update(client="Chrome", http_version="v2", tls_version="1.2")
+    if missing:
+        del fp[key]
+    else:
+        fp[key] = None
+    with pytest.raises(ValueError, match=f"example: .*{key}"):
+        generator.render_preset(profile, "custom_alias", 32)
+
+
+@pytest.mark.parametrize("key,value", [
+    ("http3_tls_signature_hashes", []),
+    ("http3_tls_signature_hashes", [""]),
+    ("http3_tls_signature_hashes", "rsa_pkcs1_sha256"),
+    ("quic_cid_length", "unknown"),
+    ("quic_initial_packet_number", False),
+    ("quic_initial_packet_number", "1"),
+    ("quic_initial_packet_number", -2),
+    ("quic_initial_packet_number", 2147483648),
+])
+def test_invalid_chrome_http3_options(profile, key, value):
+    fp = profile["fingerprint"]
+    fp.update(client="chrome", http_version="v2", tls_version="1.2")
+    fp[key] = value
+    with pytest.raises(ValueError, match=key):
+        generator.render_preset(profile, "example", 32)
+
+
+@pytest.mark.parametrize("packet_number", [-1, 0, 7, 2147483647])
+def test_chrome_http3_preserves_capture(profile, packet_number):
+    fp = profile["fingerprint"]
+    fp.update(http_version="v2", tls_version="1.2", client="chrome", client_version="154",
+              quic_cid_length="firefox", quic_initial_packet_number=packet_number)
+    preset = generator.render_preset(profile, "example", 32)
+    assert '.http3_sig_hash_algs = "rsa_pss_rsae_sha256:ecdsa_secp256r1_sha256",' in preset
+    assert '.quic_cid_length = "firefox",' in preset
+    assert f".quic_initial_packet_number = {packet_number}," in preset
+
+
+@pytest.mark.parametrize("client", ["chrome", "firefox"])
+def test_quic_options_optional_outside_chrome_http3(profile, client):
+    fp = profile["fingerprint"]
+    fp.update(http_version="v2", tls_version="1.2", client=client)
+    if client == "chrome":
+        del fp["http3_settings"]
+        del fp["quic_transport_parameters"]
+    for key in ("http3_tls_signature_hashes", "quic_cid_length", "quic_initial_packet_number"):
+        del fp[key]
+    preset = generator.render_preset(profile, "example", 32)
+    assert "quic_initial_packet_number" not in preset
+    assert "quic_cid_length" not in preset
+    assert "http3_sig_hash_algs" not in preset
 
 
 @pytest.mark.parametrize("missing", ["extension", "hashes"])
@@ -494,6 +556,14 @@ def test_csv_batch_cli(tmp_path, profile):
     after = snapshot()
     subprocess.run(command, check=True, capture_output=True)
     assert snapshot() == after
+    second["fingerprint"].update(client="chrome", quic_initial_packet_number=None)
+    source_json.write_text(json.dumps([profile, second]))
+    before = snapshot()
+    result = subprocess.run(command, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert "second" in result.stderr and "quic_initial_packet_number" in result.stderr
+    assert snapshot() == before
+
     mapping.write_text("example,zeta\nmissing,alpha\n")
     before = snapshot()
     result = subprocess.run(command, capture_output=True, text=True)
