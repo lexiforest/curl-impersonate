@@ -122,16 +122,29 @@ def c_string(value):
 # Use explicit names instead of title-casing acronyms or custom headers.
 HTTP1_HEADER_NAMES = {name.lower(): name for name in (
     "Accept", "Accept-Encoding", "Accept-Language", "Authorization",
-    "Cache-Control", "Connection", "Content-Length", "Content-Type", "Cookie",
+    "Connection", "Content-Length", "Content-Type", "Cookie",
     "DNT", "Host", "Origin", "Pragma", "Priority", "Referer", "Sec-Fetch-Dest",
     "Sec-Fetch-Mode", "Sec-Fetch-Site", "Sec-Fetch-Storage-Access",
     "Sec-Fetch-User", "Sec-GPC", "TE", "Upgrade-Insecure-Requests", "User-Agent",
 )}
 
 
+def profile_headers(values):
+    """Exclude Cache-Control while preserving the supplied request context."""
+    return {key.lower(): value for key, value in values.items()
+            if key.lower() != "cache-control"}
+
+
+def profile_header_order(order):
+    if not order:
+        return None
+    return ",".join(name.strip() for name in order.split(",")
+                    if name.strip() and name.strip().lower() != "cache-control") or None
+
+
 def headers(values, order, limit, name_overrides=None):
     name_overrides = name_overrides or {}
-    values = {key.lower(): value for key, value in values.items()}
+    values = profile_headers(values)
     names = list(dict.fromkeys(
         [key.strip().lower() for key in (order or "").split(",") if key.strip()]
         + list(values)
@@ -174,6 +187,29 @@ def tls_grease_sigalgs_enabled(fp):
     # https://chromium-review.googlesource.com/c/chromium/src/+/8027270
     version = chrome_major_version(fp)
     return version is not None and version >= 152
+
+
+def redirect_header_order(fp, target):
+    """Prefer the captured redirect order over profile defaults."""
+    if "redirect_header_order" in fp:
+        return profile_header_order(fp["redirect_header_order"])
+    if target == "safari270":
+        # Desktop Safari 27.3. Keep the normal Referer slot when present.
+        return ("accept,referer,sec-fetch-site,sec-fetch-mode,user-agent,"
+                "accept-language,sec-fetch-dest,priority,accept-encoding,cookie")
+    order = profile_header_order(fp.get("header_order"))
+    if fp.get("client", "").lower() not in ("chrome", "edge") or not order:
+        return None
+    # Chromium re-adds client hints behind Sec-Fetch-* on followed navigation
+    # redirects (NavigationRequest::OnRedirectChecksComplete).
+    names = [name.strip() for name in order.split(",") if name.strip()]
+    hints = [name for name in names if name.lower().startswith("sec-ch-")]
+    rest = [name for name in names if not name.lower().startswith("sec-ch-")]
+    fetch = [i for i, name in enumerate(rest)
+             if name.lower().startswith("sec-fetch-")]
+    if not hints or not fetch:
+        return None
+    return ",".join(rest[:fetch[-1] + 1] + hints + rest[fetch[-1] + 1:])
 
 
 def tls_trust_anchors_permute(fp):
@@ -281,6 +317,8 @@ def render_preset(profile, target, limit):
             value = fp[source]
             if source == "tls_ech":
                 value = value or None
+            elif source in ("header_order", "http3_header_order"):
+                value = profile_header_order(value)
             emit(dest, value)
     for key in (
         "tls_session_ticket", "tls_permute_extensions", "tls_grease",
@@ -289,9 +327,21 @@ def render_preset(profile, target, limit):
         "http2_settings", "http2_window_update", "http2_pseudo_headers_order",
         "http2_no_priority", "http3_settings", "http3_pseudo_headers_order",
         "http3_tls_extension_order", "quic_transport_parameters",
-        "split_cookies", "form_boundary",
+        "split_cookies", "http_header_order_redirected", "form_boundary",
     ):
-        if key in fp:
+        if key == "http_header_order_redirected":
+            value = redirect_header_order(fp, target)
+            if value:
+                lines.append(f"    .{key} =")
+                # Wrap long C strings at header boundaries.
+                chunk = ""
+                for name in value.split(","):
+                    if chunk and len(chunk) + len(name) > 69:
+                        lines.append(f"      {c_string(chunk)}")
+                        chunk = ""
+                    chunk += name + ","
+                lines.append(f"      {c_string(chunk[:-1])},")
+        elif key in fp:
             value = fp[key]
             if key in ("tls_record_size_limit", "tls_key_shares_limit"):
                 value = value or 0
@@ -469,6 +519,9 @@ def render_signature(profile, target, limit):
     for key in ("tls_client_hello", "http3"):
         if key in captured:
             signature[key] = captured[key]
+    if "headers" in captured.get("http3", {}):
+        http3 = captured["http3"]
+        signature["http3"] = {**http3, "headers": profile_headers(http3["headers"])}
     return {
         "browser": {
             "name": profile.get("client", fp["client"]),

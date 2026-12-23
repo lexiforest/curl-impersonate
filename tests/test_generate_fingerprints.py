@@ -576,6 +576,48 @@ def test_chromium_preset_keeps_client_hints_lowercase(profile, client):
     ]
 
 
+NAVIGATION_ORDER = ("host,sec-ch-ua,sec-ch-ua-mobile,upgrade-insecure-requests,"
+                    "user-agent,accept,sec-fetch-site,sec-fetch-dest,referer,"
+                    "accept-encoding,cookie")
+CHROME_REDIRECT_ORDER = ("host,upgrade-insecure-requests,user-agent,accept,"
+                         "sec-fetch-site,sec-fetch-dest,sec-ch-ua,"
+                         "sec-ch-ua-mobile,referer,accept-encoding,cookie")
+
+
+@pytest.mark.parametrize("client,capture,expected", [
+    ("chrome", {}, CHROME_REDIRECT_ORDER),
+    ("Edge", {}, CHROME_REDIRECT_ORDER),
+    ("chrome", {"redirect_header_order": "host,accept"}, "host,accept"),
+    ("chrome", {"redirect_header_order": None}, None),
+    ("firefox", {}, None),
+    ("safari", {"redirect_header_order": "user-agent,accept"},
+     "user-agent,accept"),
+])
+def test_http_header_order_redirected(profile, client, capture, expected):
+    fp = profile["fingerprint"]
+    fp.update(client=client, http_version="v2", tls_version="1.2",
+              header_order=NAVIGATION_ORDER, split_cookies=True,
+              form_boundary="webkit", **capture)
+    original = copy.deepcopy(profile)
+    preset = generator.render_preset(profile, "example", 32)
+    if expected is None:
+        assert "http_header_order_redirected" not in preset
+    else:
+        # Same position as the hand-written curl-chrome presets.
+        assert ("    .split_cookies = true,\n"
+                '    .http_header_order_redirected =\n'
+                f'      "{expected}",\n'
+                '    .form_boundary = "webkit",\n') in preset.replace('"\n      "', '')
+    assert profile == original
+
+
+def test_http_header_order_redirected_needs_navigation_order(profile):
+    fp = profile["fingerprint"]
+    fp.update(client="chrome", http_version="v2", tls_version="1.2")
+    assert "http_header_order_redirected" not in generator.render_preset(
+        profile, "example", 32)
+
+
 @pytest.mark.parametrize("client", ["safari", "okhttp", "example"])
 def test_other_clients_preserve_input_header_spelling(profile, client):
     fp = profile["fingerprint"]
