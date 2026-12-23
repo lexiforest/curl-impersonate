@@ -3644,10 +3644,10 @@ index c3270da1cc..807f0ad6ae 100644
   * Store nghttp2 version info in this buffer.
 diff --git a/lib/impersonate.c b/lib/impersonate.c
 new file mode 100644
-index 0000000000..0aaf91b4fc
+index 0000000000..c3b5508a29
 --- /dev/null
 +++ b/lib/impersonate.c
-@@ -0,0 +1,3150 @@
+@@ -0,0 +1,3165 @@
 +#include "curl_setup.h"
 +#include <curl/curl.h>
 +#include "impersonate.h"
@@ -4792,6 +4792,7 @@ index 0000000000..0aaf91b4fc
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .alpn = true,
@@ -4822,6 +4823,8 @@ index 0000000000..0aaf91b4fc
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
 +      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4864,6 +4867,7 @@ index 0000000000..0aaf91b4fc
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .alpn = true,
@@ -4894,6 +4898,8 @@ index 0000000000..0aaf91b4fc
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
 +      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4936,6 +4942,7 @@ index 0000000000..0aaf91b4fc
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
@@ -4973,6 +4980,8 @@ index 0000000000..0aaf91b4fc
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
 +      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -5013,6 +5022,7 @@ index 0000000000..0aaf91b4fc
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
@@ -5050,6 +5060,8 @@ index 0000000000..0aaf91b4fc
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
 +      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -5090,6 +5102,7 @@ index 0000000000..0aaf91b4fc
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "44947.2.1,44947.2.6,44947.2.13,44947.2.14,44947.2.15,44947.2.18,44947.2.19,44947.2.20,52580.200109.1.7,52580.200109.1.8,52580.200109.1.9,52580.200109.1.10,52580.200109.1.11,52580.200109.1.12,52580.200109.1.13,52580.200109.1.18,52580.200109.1.19,11129.9.1,11129.9.4,11129.9.5,11129.9.6,11129.9.7,11129.9.8,11129.9.10,11129.9.11,11129.9.12,11129.9.13,11129.9.15",
@@ -5125,6 +5138,8 @@ index 0000000000..0aaf91b4fc
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
 +      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .tls_grease_sigalgs = true,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
@@ -14194,7 +14209,7 @@ index 69554ee490..d0052604bd 100644
  # if unit tests are enabled, build a static library to link them with
  if BUILD_UNITTESTS
 diff --git a/src/config2setopts.c b/src/config2setopts.c
-index 736cdd3db1..bb85defd98 100644
+index 736cdd3db1..83aa9fb7a7 100644
 --- a/src/config2setopts.c
 +++ b/src/config2setopts.c
 @@ -403,6 +403,9 @@ static CURLcode ssl_setopts(struct OperationConfig *config, CURL *curl)
@@ -14300,7 +14315,7 @@ index 736cdd3db1..bb85defd98 100644
  
    return result;
  }
-@@ -713,6 +782,91 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
+@@ -713,6 +782,92 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
    if(config->hsts)
      MY_SETOPT_STR(curl, CURLOPT_HSTS, config->hsts);
  
@@ -14380,8 +14395,9 @@ index 736cdd3db1..bb85defd98 100644
 +                  CURLOPT_QUIC_CID_LENGTH,
 +                  config->quic_cid_length);
 +
-+  my_setopt_long(curl, CURLOPT_QUIC_INITIAL_PACKET_NUMBER,
-+                 config->quic_initial_packet_number);
++  if(config->quic_initial_packet_number >= -1)
++    my_setopt_long(curl, CURLOPT_QUIC_INITIAL_PACKET_NUMBER,
++                   config->quic_initial_packet_number);
 +
 +  if(config->quic_transport_parameters)
 +    my_setopt_str(curl,
@@ -14392,7 +14408,7 @@ index 736cdd3db1..bb85defd98 100644
    if(config->expect100timeout_ms > 0)
      my_setopt_long(curl, CURLOPT_EXPECT_100_TIMEOUT_MS,
                     config->expect100timeout_ms);
-@@ -882,6 +1036,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
+@@ -882,6 +1037,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
    if(config->haproxy_clientip)
      MY_SETOPT_STR(curl, CURLOPT_HAPROXY_CLIENT_IP, config->haproxy_clientip);
  
@@ -14403,7 +14419,7 @@ index 736cdd3db1..bb85defd98 100644
    MY_SETOPT_STR(curl, CURLOPT_PROXY_KEYPASSWD, config->proxy_key_passwd);
  
    return result;
-@@ -969,11 +1127,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
+@@ -969,11 +1128,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
      my_setopt_bitmask(curl, CURLOPT_HTTPAUTH, config->authtype);
  
    my_setopt_slist(curl, CURLOPT_HTTPHEADER, config->headers);
@@ -14419,7 +14435,7 @@ index 736cdd3db1..bb85defd98 100644
    }
  
    MY_SETOPT_STR(curl, CURLOPT_KEYPASSWD, config->key_passwd);
-@@ -1002,6 +1162,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
+@@ -1002,6 +1163,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
    if(result)
      return result;
  
@@ -14434,20 +14450,21 @@ index 736cdd3db1..bb85defd98 100644
      my_setopt_long(curl, CURLOPT_MIME_OPTIONS, config->mime_options);
  
 diff --git a/src/tool_cfgable.c b/src/tool_cfgable.c
-index 26b44f8438..9b654fa325 100644
+index 26b44f8438..5e03e1bd12 100644
 --- a/src/tool_cfgable.c
 +++ b/src/tool_cfgable.c
-@@ -49,6 +49,9 @@ struct OperationConfig *config_alloc(void)
+@@ -49,6 +49,10 @@ struct OperationConfig *config_alloc(void)
    config->proto_redir_present = FALSE;
    config->proto_default = NULL;
    config->tcp_nodelay = TRUE; /* enabled by default */
 +  config->http3_ssl_permute_extensions =
 +    CURL_HTTP3_SSL_PERMUTE_FALLBACK;
-+  config->quic_initial_packet_number = 0L;
++  /* Leave the preset in effect unless explicitly overridden (-1 is valid). */
++  config->quic_initial_packet_number = -2L;
    config->happy_eyeballs_timeout_ms = CURL_HET_DEFAULT;
    config->http09_allowed = FALSE;
    config->ftp_skip_ip = TRUE;
-@@ -100,6 +103,28 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -100,6 +104,28 @@ static void free_config_fields(struct OperationConfig *config)
    curlx_safefree(config->proto_str);
    curlx_safefree(config->proto_redir_str);
  
@@ -14476,7 +14493,7 @@ index 26b44f8438..9b654fa325 100644
    urlnode = config->url_list;
    while(urlnode) {
      struct getout *next = urlnode->next;
-@@ -150,7 +175,7 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -150,7 +176,7 @@ static void free_config_fields(struct OperationConfig *config)
    curlx_safefree(config->etag_save_file);
    curlx_safefree(config->etag_compare_file);
    curlx_safefree(config->ssl_ec_curves);
@@ -14485,7 +14502,7 @@ index 26b44f8438..9b654fa325 100644
    curlx_safefree(config->request_target);
    curlx_safefree(config->customrequest);
    curlx_safefree(config->krblevel);
-@@ -166,6 +191,8 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -166,6 +192,8 @@ static void free_config_fields(struct OperationConfig *config)
    curl_slist_free_all(config->prequote);
  
    curl_slist_free_all(config->headers);
