@@ -930,7 +930,7 @@ index 0000000000..ecaa58a00e
 +git df curl-8_23_0 -- . ':(exclude)tests/**' > chrome.patch
 +mv chrome.patch ../curl-impersonate/patches/curl.patch
 diff --git a/include/curl/curl.h b/include/curl/curl.h
-index ccc9a09ac8..ad723574d9 100644
+index ccc9a09ac8..ab90e658dd 100644
 --- a/include/curl/curl.h
 +++ b/include/curl/curl.h
 @@ -187,6 +187,10 @@ typedef enum {
@@ -956,7 +956,7 @@ index ccc9a09ac8..ad723574d9 100644
  /*
   * All CURLOPT_* values.
   */
-@@ -2288,6 +2297,171 @@ typedef enum {
+@@ -2288,6 +2297,176 @@ typedef enum {
    /* Space-separated list of components to sign for HTTP Message Signatures */
    CURLOPT(CURLOPT_HTTPSIG_HEADERS, CURLOPTTYPE_STRINGPOINT, 332),
  
@@ -1125,10 +1125,15 @@ index ccc9a09ac8..ad723574d9 100644
 +   * signature_algorithms extension (TCP only), as Chrome 158 does. */
 +  CURLOPT(CURLOPT_TLS_GREASE_SIGALGS, CURLOPTTYPE_LONG, 1042),
 +
++  /* curl-impersonate: Comma-separated order for regular HTTP headers on
++   * followed redirects with Sec-Fetch-Mode: navigate. Overrides the normal
++   * HTTP and HTTP/3 orders. NULL clears the order. */
++  CURLOPT(CURLOPT_HTTPHEADER_ORDER_REDIRECTED, CURLOPTTYPE_STRINGPOINT, 1043),
++
    CURLOPT_LASTENTRY /* the last unused */
  } CURLoption;
  
-@@ -3022,7 +3196,14 @@ typedef enum {
+@@ -3022,7 +3201,14 @@ typedef enum {
    CURLINFO_HTTPAUTH_USED    = CURLINFO_LONG + 69,
    CURLINFO_PROXYAUTH_USED   = CURLINFO_LONG + 70,
    CURLINFO_SIZE_DELIVERED   = CURLINFO_OFF_T + 71,
@@ -1180,10 +1185,10 @@ index 197e6e7b92..8e0659ca66 100644
   * NAME curl_easy_getinfo()
   *
 diff --git a/include/curl/typecheck-gcc.h b/include/curl/typecheck-gcc.h
-index f2e4542772..f10923f4d8 100644
+index f2e4542772..91bf49fba1 100644
 --- a/include/curl/typecheck-gcc.h
 +++ b/include/curl/typecheck-gcc.h
-@@ -428,8 +428,23 @@ CURLWARNING(Wcurl_easy_getinfo_err_curl_off_t,
+@@ -428,8 +428,24 @@ CURLWARNING(Wcurl_easy_getinfo_err_curl_off_t,
     (option) == CURLOPT_FTP_ACCOUNT ||                                   \
     (option) == CURLOPT_FTP_ALTERNATIVE_TO_USER ||                       \
     (option) == CURLOPT_FTPPORT ||                                       \
@@ -1191,6 +1196,7 @@ index f2e4542772..f10923f4d8 100644
     (option) == CURLOPT_HAPROXY_CLIENT_IP ||                             \
     (option) == CURLOPT_HSTS ||                                          \
 +   (option) == CURLOPT_HTTPHEADER_ORDER ||                              \
++   (option) == CURLOPT_HTTPHEADER_ORDER_REDIRECTED ||                   \
 +   (option) == CURLOPT_HTTP2_PSEUDO_HEADERS_ORDER ||                    \
 +   (option) == CURLOPT_HTTP2_SETTINGS ||                                \
 +   (option) == CURLOPT_HTTP2_STREAMS ||                                 \
@@ -1207,7 +1213,7 @@ index f2e4542772..f10923f4d8 100644
     (option) == CURLOPT_INTERFACE ||                                     \
     (option) == CURLOPT_ISSUERCERT ||                                    \
     (option) == CURLOPT_KEYPASSWD ||                                     \
-@@ -549,6 +564,8 @@ CURLWARNING(Wcurl_easy_getinfo_err_curl_off_t,
+@@ -549,6 +565,8 @@ CURLWARNING(Wcurl_easy_getinfo_err_curl_off_t,
  #define curlcheck_slist_option(option)                                  \
    ((option) == CURLOPT_HTTP200ALIASES ||                                \
     (option) == CURLOPT_HTTPHEADER ||                                    \
@@ -1216,7 +1222,7 @@ index f2e4542772..f10923f4d8 100644
     (option) == CURLOPT_MAIL_RCPT ||                                     \
     (option) == CURLOPT_POSTQUOTE ||                                     \
     (option) == CURLOPT_PREQUOTE ||                                      \
-@@ -577,7 +594,9 @@ CURLWARNING(Wcurl_easy_getinfo_err_curl_off_t,
+@@ -577,7 +595,9 @@ CURLWARNING(Wcurl_easy_getinfo_err_curl_off_t,
  /* true if info expects a pointer to struct curl_slist * argument */
  #define curlcheck_slist_info(info)                                      \
    (((info) == CURLINFO_SSL_ENGINES) ||                                  \
@@ -1743,7 +1749,7 @@ index d5337eb353..b2fb669979 100644
  /**
   * Return the n-th header entry or NULL if it does not exist.
 diff --git a/lib/easy.c b/lib/easy.c
-index 9d467f4c4b..b85183130e 100644
+index 9d467f4c4b..5741899601 100644
 --- a/lib/easy.c
 +++ b/lib/easy.c
 @@ -70,10 +70,14 @@
@@ -1761,7 +1767,7 @@ index 9d467f4c4b..b85183130e 100644
  #include "curl_sspi.h" /* Curl_sspi_global_init()/Curl_sspi_global_cleanup() */
  #include "curlx/timeval.h" /* for curlx_now_init() */
  #include "curlx/version_win32.h" /* for curlx_verify_windows_init() */
-@@ -361,6 +365,432 @@ CURLsslset curl_global_sslset(curl_sslbackend id, const char *name,
+@@ -361,6 +365,439 @@ CURLsslset curl_global_sslset(curl_sslbackend id, const char *name,
    return rc;
  }
  
@@ -1956,6 +1962,13 @@ index 9d467f4c4b..b85183130e 100644
 +  if(opts->http_header_order) {
 +    ret = curl_easy_setopt(data, CURLOPT_HTTPHEADER_ORDER,
 +                           opts->http_header_order);
++    if(ret)
++      return ret;
++  }
++
++  if(opts->http_header_order_redirected) {
++    ret = curl_easy_setopt(data, CURLOPT_HTTPHEADER_ORDER_REDIRECTED,
++                           opts->http_header_order_redirected);
 +    if(ret)
 +      return ret;
 +  }
@@ -2194,7 +2207,7 @@ index 9d467f4c4b..b85183130e 100644
  /*
   * curl_easy_init() is the external interface to alloc, setup and init an
   * easy handle that is returned. If anything goes wrong, NULL is returned.
-@@ -369,6 +799,8 @@ CURL *curl_easy_init(void)
+@@ -369,6 +806,8 @@ CURL *curl_easy_init(void)
  {
    CURLcode result;
    struct Curl_easy *data;
@@ -2203,7 +2216,7 @@ index 9d467f4c4b..b85183130e 100644
  
    /* Make sure we inited the global SSL stuff */
    global_init_lock();
-@@ -391,6 +823,30 @@ CURL *curl_easy_init(void)
+@@ -391,6 +830,30 @@ CURL *curl_easy_init(void)
      return NULL;
    }
  
@@ -2234,7 +2247,7 @@ index 9d467f4c4b..b85183130e 100644
    return data;
  }
  
-@@ -1078,6 +1534,19 @@ CURL *curl_easy_duphandle(CURL *curl)
+@@ -1078,6 +1541,19 @@ CURL *curl_easy_duphandle(CURL *curl)
          goto fail;
      }
  
@@ -2254,7 +2267,7 @@ index 9d467f4c4b..b85183130e 100644
      /* Reinitialize an SSL engine for the new handle
       * note: the engine name has already been copied by dupset */
      str = CURL_EASY_STR(outcurl, STRING_SSL_ENGINE);
-@@ -1174,6 +1643,21 @@ void curl_easy_reset(CURL *curl)
+@@ -1174,6 +1650,21 @@ void curl_easy_reset(CURL *curl)
      Curl_http_auth_cleanup_digest(data);
  #endif
      data->master_mid = UINT32_MAX;
@@ -2277,7 +2290,7 @@ index 9d467f4c4b..b85183130e 100644
    CURL_EAPI_LEAVE(&guard);
  }
 diff --git a/lib/easyoptions.c b/lib/easyoptions.c
-index 1643ec3256..db4bc0ebbf 100644
+index 1643ec3256..7e097090ce 100644
 --- a/lib/easyoptions.c
 +++ b/lib/easyoptions.c
 @@ -99,6 +99,7 @@ const struct curl_easyoption Curl_easyopts[] = {
@@ -2288,7 +2301,7 @@ index 1643ec3256..db4bc0ebbf 100644
    { "FRESH_CONNECT", CURLOPT_FRESH_CONNECT, CURLOT_LONG, 0 },
    { "FTPAPPEND", CURLOPT_APPEND, CURLOT_LONG, CURLOT_FLAG_ALIAS },
    { "FTPLISTONLY", CURLOPT_DIRLISTONLY, CURLOT_LONG, CURLOT_FLAG_ALIAS },
-@@ -135,9 +136,29 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -135,9 +136,31 @@ const struct curl_easyoption Curl_easyopts[] = {
    { "HSTS_CTRL", CURLOPT_HSTS_CTRL, CURLOT_LONG, 0 },
    { "HTTP09_ALLOWED", CURLOPT_HTTP09_ALLOWED, CURLOT_LONG, 0 },
    { "HTTP200ALIASES", CURLOPT_HTTP200ALIASES, CURLOT_SLIST, 0 },
@@ -2315,10 +2328,12 @@ index 1643ec3256..db4bc0ebbf 100644
    { "HTTPGET", CURLOPT_HTTPGET, CURLOT_LONG, 0 },
    { "HTTPHEADER", CURLOPT_HTTPHEADER, CURLOT_SLIST, 0 },
 +  { "HTTPHEADER_ORDER", CURLOPT_HTTPHEADER_ORDER, CURLOT_STRING, 0 },
++  { "HTTPHEADER_ORDER_REDIRECTED", CURLOPT_HTTPHEADER_ORDER_REDIRECTED,
++    CURLOT_STRING, 0 },
    { "HTTPPOST", CURLOPT_HTTPPOST, CURLOT_OBJECT, 0 },
    { "HTTPPROXYTUNNEL", CURLOPT_HTTPPROXYTUNNEL, CURLOT_LONG, 0 },
    { "HTTPSIG_ALGORITHM", CURLOPT_HTTPSIG_ALGORITHM, CURLOT_VALUES, 0 },
-@@ -149,6 +170,7 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -149,6 +172,7 @@ const struct curl_easyoption Curl_easyopts[] = {
      CURLOT_LONG, 0 },
    { "HTTP_VERSION", CURLOPT_HTTP_VERSION, CURLOT_VALUES, 0 },
    { "IGNORE_CONTENT_LENGTH", CURLOPT_IGNORE_CONTENT_LENGTH, CURLOT_LONG, 0 },
@@ -2326,7 +2341,7 @@ index 1643ec3256..db4bc0ebbf 100644
    { "INFILE", CURLOPT_READDATA, CURLOT_CBPTR, CURLOT_FLAG_ALIAS },
    { "INFILESIZE", CURLOPT_INFILESIZE, CURLOT_LONG, 0 },
    { "INFILESIZE_LARGE", CURLOPT_INFILESIZE_LARGE, CURLOT_OFF_T, 0 },
-@@ -227,6 +249,8 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -227,6 +251,8 @@ const struct curl_easyoption Curl_easyopts[] = {
    { "PROXY_CAINFO", CURLOPT_PROXY_CAINFO, CURLOT_STRING, 0 },
    { "PROXY_CAINFO_BLOB", CURLOPT_PROXY_CAINFO_BLOB, CURLOT_BLOB, 0 },
    { "PROXY_CAPATH", CURLOPT_PROXY_CAPATH, CURLOT_STRING, 0 },
@@ -2335,7 +2350,7 @@ index 1643ec3256..db4bc0ebbf 100644
    { "PROXY_CRLFILE", CURLOPT_PROXY_CRLFILE, CURLOT_STRING, 0 },
    { "PROXY_ISSUERCERT", CURLOPT_PROXY_ISSUERCERT, CURLOT_STRING, 0 },
    { "PROXY_ISSUERCERT_BLOB", CURLOPT_PROXY_ISSUERCERT_BLOB, CURLOT_BLOB, 0 },
-@@ -255,6 +279,11 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -255,6 +281,11 @@ const struct curl_easyoption Curl_easyopts[] = {
    { "PROXY_TRANSFER_MODE", CURLOPT_PROXY_TRANSFER_MODE, CURLOT_LONG, 0 },
    { "PUT", CURLOPT_PUT, CURLOT_LONG, 0 },
    { "QUICK_EXIT", CURLOPT_QUICK_EXIT, CURLOT_LONG, 0 },
@@ -2347,7 +2362,7 @@ index 1643ec3256..db4bc0ebbf 100644
    { "QUOTE", CURLOPT_QUOTE, CURLOT_SLIST, 0 },
    { "RANDOM_FILE", CURLOPT_RANDOM_FILE, CURLOT_STRING, 0 },
    { "RANGE", CURLOPT_RANGE, CURLOT_STRING, 0 },
-@@ -293,6 +322,7 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -293,6 +324,7 @@ const struct curl_easyoption Curl_easyopts[] = {
    { "SOCKS5_GSSAPI_NEC", CURLOPT_SOCKS5_GSSAPI_NEC, CURLOT_LONG, 0 },
    { "SOCKS5_GSSAPI_SERVICE", CURLOPT_SOCKS5_GSSAPI_SERVICE,
      CURLOT_STRING, 0 },
@@ -2355,7 +2370,7 @@ index 1643ec3256..db4bc0ebbf 100644
    { "SSH_AUTH_TYPES", CURLOPT_SSH_AUTH_TYPES, CURLOT_VALUES, 0 },
    { "SSH_COMPRESSION", CURLOPT_SSH_COMPRESSION, CURLOT_LONG, 0 },
    { "SSH_HOSTKEYDATA", CURLOPT_SSH_HOSTKEYDATA, CURLOT_CBPTR, 0 },
-@@ -317,23 +347,30 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -317,23 +349,30 @@ const struct curl_easyoption Curl_easyopts[] = {
    { "SSLKEYTYPE", CURLOPT_SSLKEYTYPE, CURLOT_STRING, 0 },
    { "SSLKEY_BLOB", CURLOPT_SSLKEY_BLOB, CURLOT_BLOB, 0 },
    { "SSLVERSION", CURLOPT_SSLVERSION, CURLOT_VALUES, 0 },
@@ -2386,7 +2401,7 @@ index 1643ec3256..db4bc0ebbf 100644
    { "STREAM_WEIGHT", CURLOPT_STREAM_WEIGHT, CURLOT_LONG, 0 },
    { "SUPPRESS_CONNECT_HEADERS", CURLOPT_SUPPRESS_CONNECT_HEADERS,
      CURLOT_LONG, 0 },
-@@ -355,6 +392,21 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -355,6 +394,21 @@ const struct curl_easyoption Curl_easyopts[] = {
    { "TLSAUTH_PASSWORD", CURLOPT_TLSAUTH_PASSWORD, CURLOT_STRING, 0 },
    { "TLSAUTH_TYPE", CURLOPT_TLSAUTH_TYPE, CURLOT_STRING, 0 },
    { "TLSAUTH_USERNAME", CURLOPT_TLSAUTH_USERNAME, CURLOT_STRING, 0 },
@@ -2408,7 +2423,7 @@ index 1643ec3256..db4bc0ebbf 100644
    { "TRAILERDATA", CURLOPT_TRAILERDATA, CURLOT_CBPTR, 0 },
    { "TRAILERFUNCTION", CURLOPT_TRAILERFUNCTION, CURLOT_FUNCTION, 0 },
    { "TRANSFERTEXT", CURLOPT_TRANSFERTEXT, CURLOT_LONG, 0 },
-@@ -375,7 +427,12 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -375,7 +429,12 @@ const struct curl_easyoption Curl_easyopts[] = {
    { "WRITEDATA", CURLOPT_WRITEDATA, CURLOT_CBPTR, 0 },
    { "WRITEFUNCTION", CURLOPT_WRITEFUNCTION, CURLOT_FUNCTION, 0 },
    { "WRITEHEADER", CURLOPT_HEADERDATA, CURLOT_CBPTR, CURLOT_FLAG_ALIAS },
@@ -2421,12 +2436,12 @@ index 1643ec3256..db4bc0ebbf 100644
    { "XFERINFODATA", CURLOPT_XFERINFODATA, CURLOT_CBPTR, 0 },
    { "XFERINFOFUNCTION", CURLOPT_XFERINFOFUNCTION, CURLOT_FUNCTION, 0 },
    { "XOAUTH2_BEARER", CURLOPT_XOAUTH2_BEARER, CURLOT_STRING, 0 },
-@@ -389,6 +446,6 @@ const struct curl_easyoption Curl_easyopts[] = {
+@@ -389,6 +448,6 @@ const struct curl_easyoption Curl_easyopts[] = {
   */
  int Curl_easyopts_check(void)
  {
 -  return (CURLOPT_LASTENTRY % 10000) != (332 + 1);
-+  return (CURLOPT_LASTENTRY % 10000) != (1042 + 1);
++  return (CURLOPT_LASTENTRY % 10000) != (1043 + 1);
  }
  #endif
 diff --git a/lib/getinfo.c b/lib/getinfo.c
@@ -2521,7 +2536,7 @@ index f5efe4185c..0b7ccc509f 100644
  
  #endif /* HEADER_CURL_GETINFO_H */
 diff --git a/lib/http.c b/lib/http.c
-index 016e42c3bd..eb3e04e34a 100644
+index 016e42c3bd..09ba2a05fc 100644
 --- a/lib/http.c
 +++ b/lib/http.c
 @@ -48,6 +48,7 @@
@@ -2767,7 +2782,7 @@ index 016e42c3bd..eb3e04e34a 100644
      }
    }
    else {
-@@ -2511,6 +2657,231 @@ static CURLcode addexpect(struct Curl_easy *data, struct dynbuf *r,
+@@ -2511,6 +2657,245 @@ static CURLcode addexpect(struct Curl_easy *data, struct dynbuf *r,
    return CURLE_OK;
  }
  
@@ -2902,10 +2917,33 @@ index 016e42c3bd..eb3e04e34a 100644
 +  }
 +}
 +
-+static CURLcode http_req_apply_header_order(struct Curl_easy *data,
++static const char *http_request_header_order(struct Curl_easy *data,
++                                             unsigned char version)
++{
++  const char *order;
++
++  if(data->conn && data->conn->scheme &&
++     (data->conn->scheme->protocol & (CURLPROTO_WS | CURLPROTO_WSS)) &&
++     CURL_EASY_STR(data, STRING_WS_HTTPHEADER_ORDER))
++    return CURL_EASY_STR(data, STRING_WS_HTTPHEADER_ORDER);
++
++  order = CURL_EASY_STR(data, STRING_HTTPHEADER_ORDER_REDIRECTED);
++  if(data->state.this_is_a_follow && order) {
++    /* Use the effective mode after merging protocol and user headers. */
++    const char *mode = Curl_checkheaders(data, STRCONST("Sec-Fetch-Mode"));
++    if(mode && Curl_compareheader(mode, STRCONST("Sec-Fetch-Mode:"),
++                                  STRCONST("navigate")))
++      return order;
++  }
++
++  if(version == 30 && CURL_EASY_STR(data, STRING_HTTP3_HTTPHEADER_ORDER))
++    return CURL_EASY_STR(data, STRING_HTTP3_HTTPHEADER_ORDER);
++  return CURL_EASY_STR(data, STRING_HTTPHEADER_ORDER);
++}
++
++static CURLcode http_req_apply_header_order(const char *order,
 +                                            struct dynbuf *r)
 +{
-+  const char *order = CURL_EASY_STR(data, STRING_HTTPHEADER_ORDER);
 +  struct http_hdr_line *lines = NULL;
 +  struct dynbuf out;
 +  struct dynbuf old;
@@ -2918,15 +2956,6 @@ index 016e42c3bd..eb3e04e34a 100644
 +  size_t blen;
 +  size_t nlines = 0;
 +  CURLcode result = CURLE_OK;
-+
-+  if(data->conn && data->conn->scheme &&
-+     (data->conn->scheme->protocol & (CURLPROTO_WS | CURLPROTO_WSS)) &&
-+     CURL_EASY_STR(data, STRING_WS_HTTPHEADER_ORDER))
-+    order = CURL_EASY_STR(data, STRING_WS_HTTPHEADER_ORDER);
-+  else if(data->conn &&
-+          (Curl_conn_http_version(data, data->conn) == 30) &&
-+          CURL_EASY_STR(data, STRING_HTTP3_HTTPHEADER_ORDER))
-+    order = CURL_EASY_STR(data, STRING_HTTP3_HTTPHEADER_ORDER);
 +
 +  if(!order)
 +    return CURLE_OK;
@@ -2999,7 +3028,7 @@ index 016e42c3bd..eb3e04e34a 100644
  static CURLcode http_add_content_hds(struct Curl_easy *data,
                                       struct dynbuf *r,
                                       int httpversion,
-@@ -2597,6 +2968,8 @@ static CURLcode http_cookies(struct Curl_easy *data,
+@@ -2597,6 +2982,8 @@ static CURLcode http_cookies(struct Curl_easy *data,
    CURLcode result = CURLE_OK;
    const char *addcookies = NULL;
    bool linecap = FALSE;
@@ -3008,7 +3037,7 @@ index 016e42c3bd..eb3e04e34a 100644
    if(CURL_EASY_STR(data, STRING_COOKIE) &&
       !Curl_checkheaders(data, STRCONST("Cookie")) &&
       Curl_auth_allowed_to_host(data))
-@@ -2621,6 +2994,22 @@ static CURLcode http_cookies(struct Curl_easy *data,
+@@ -2621,6 +3008,22 @@ static CURLcode http_cookies(struct Curl_easy *data,
            struct Cookie *co = Curl_node_elem(n);
            if(co->value) {
              size_t add;
@@ -3031,7 +3060,7 @@ index 016e42c3bd..eb3e04e34a 100644
              if(!count) {
                result = curlx_dyn_addn(r, STRCONST("Cookie: "));
                if(result)
-@@ -2645,7 +3034,32 @@ static CURLcode http_cookies(struct Curl_easy *data,
+@@ -2645,7 +3048,32 @@ static CURLcode http_cookies(struct Curl_easy *data,
        }
        Curl_share_unlock(data, CURL_LOCK_DATA_COOKIE);
      }
@@ -3065,7 +3094,7 @@ index 016e42c3bd..eb3e04e34a 100644
        if(!count)
          result = curlx_dyn_addn(r, STRCONST("Cookie: "));
        if(!result) {
-@@ -2653,7 +3067,7 @@ static CURLcode http_cookies(struct Curl_easy *data,
+@@ -2653,7 +3081,7 @@ static CURLcode http_cookies(struct Curl_easy *data,
          count++;
        }
      }
@@ -3074,7 +3103,7 @@ index 016e42c3bd..eb3e04e34a 100644
        result = curlx_dyn_addn(r, STRCONST("\r\n"));
  
      if(result)
-@@ -2843,7 +3257,7 @@ static CURLcode http_add_connection_hd(struct Curl_easy *data,
+@@ -2843,7 +3271,7 @@ static CURLcode http_add_connection_hd(struct Curl_easy *data,
    bool skip;
  
    /* Add the 1st custom "Connection: " header, if there is one */
@@ -3083,7 +3112,7 @@ index 016e42c3bd..eb3e04e34a 100644
      if(curl_strnequal(head->data, "Connection", 10) &&
         Curl_headersep(head->data[10]) &&
         !http_header_is_empty(head->data)) {
-@@ -2877,7 +3291,7 @@ static CURLcode http_add_connection_hd(struct Curl_easy *data,
+@@ -2877,7 +3305,7 @@ static CURLcode http_add_connection_hd(struct Curl_easy *data,
  
    /* Add all user-defined Connection: headers after the first */
    skip = TRUE;
@@ -3092,7 +3121,7 @@ index 016e42c3bd..eb3e04e34a 100644
      if(curl_strnequal(head->data, "Connection", 10) &&
         Curl_headersep(head->data[10]) &&
         !http_header_is_empty(head->data)) {
-@@ -2982,8 +3396,7 @@ static CURLcode http_add_hd(struct Curl_easy *data,
+@@ -2982,8 +3410,7 @@ static CURLcode http_add_hd(struct Curl_easy *data,
    }
  
    case H1_HD_ACCEPT:
@@ -3102,7 +3131,7 @@ index 016e42c3bd..eb3e04e34a 100644
      break;
  
    case H1_HD_TE:
-@@ -3119,8 +3532,12 @@ CURLcode Curl_http(struct Curl_easy *data, bool *done)
+@@ -3119,8 +3546,12 @@ CURLcode Curl_http(struct Curl_easy *data, bool *done)
    /* what kind of request do we need to send? */
    Curl_http_method(data, &method, &httpreq);
  
@@ -3116,18 +3145,19 @@ index 016e42c3bd..eb3e04e34a 100644
    /* setup the authentication headers, how that method and host are known */
    if(!result)
      result = Curl_http_output_auth(data, data->conn, method, httpreq,
-@@ -3145,6 +3562,10 @@ CURLcode Curl_http(struct Curl_easy *data, bool *done)
+@@ -3145,6 +3576,11 @@ CURLcode Curl_http(struct Curl_easy *data, bool *done)
        goto out;
    }
  
-+  result = http_req_apply_header_order(data, &req);
++  result = http_req_apply_header_order(
++    http_request_header_order(data, httpversion), &req);
 +  if(result)
 +    goto out;
 +
    /* setup variables for the upcoming transfer and send */
    Curl_xfer_setup_sendrecv(data, FIRSTSOCKET, -1);
    result = Curl_req_send(data, &req, httpversion);
-@@ -3593,6 +4014,14 @@ static CURLcode http_header_s(struct Curl_easy *data,
+@@ -3593,6 +4029,14 @@ static CURLcode http_header_s(struct Curl_easy *data,
    (void)hdlen;
  #endif
  
@@ -3142,7 +3172,7 @@ index 016e42c3bd..eb3e04e34a 100644
  #ifndef CURL_DISABLE_COOKIES
    v = (data->cookies && data->state.cookie_engine) ?
      HD_VAL(hd, hdlen, "Set-Cookie:") : NULL;
-@@ -3607,7 +4036,8 @@ static CURLcode http_header_s(struct Curl_easy *data,
+@@ -3607,7 +4051,8 @@ static CURLcode http_header_s(struct Curl_easy *data,
      Curl_share_lock(data, CURL_LOCK_DATA_COOKIE, CURL_LOCK_ACCESS_SINGLE);
      result = Curl_cookie_add(data, data->cookies, v, host,
                               data->state.up.path,
@@ -3152,7 +3182,7 @@ index 016e42c3bd..eb3e04e34a 100644
      Curl_share_unlock(data, CURL_LOCK_DATA_COOKIE);
      return result;
    }
-@@ -4999,6 +5429,29 @@ static bool http_TE_has_token(const char *fvalue, const char *token)
+@@ -4999,6 +5444,29 @@ static bool http_TE_has_token(const char *fvalue, const char *token)
    return FALSE;
  }
  
@@ -3182,7 +3212,7 @@ index 016e42c3bd..eb3e04e34a 100644
  CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
                               struct httpreq *req, struct Curl_easy *data)
  {
-@@ -5007,6 +5460,10 @@ CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
+@@ -5007,6 +5475,10 @@ CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
    size_t i;
    CURLcode result;
  
@@ -3193,7 +3223,7 @@ index 016e42c3bd..eb3e04e34a 100644
    DEBUGASSERT(req);
    DEBUGASSERT(h2_headers);
  
-@@ -5036,20 +5493,46 @@ CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
+@@ -5036,20 +5508,46 @@ CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
  
    Curl_dynhds_reset(h2_headers);
    Curl_dynhds_set_opts(h2_headers, DYNHDS_OPT_LOWERCASE);
@@ -3251,7 +3281,7 @@ index 016e42c3bd..eb3e04e34a 100644
    for(i = 0; !result && i < Curl_dynhds_count(&req->headers); ++i) {
      e = Curl_dynhds_getn(&req->headers, i);
      /* "TE" is special in that it is only permissible when it
-@@ -5062,6 +5545,8 @@ CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
+@@ -5062,6 +5560,8 @@ CURLcode Curl_http_req_to_h2(struct dynhds *h2_headers,
      else if(h2_permissible_field(e)) {
        result = Curl_dynhds_add(h2_headers, e->name, e->namelen,
                                 e->value, e->valuelen);
@@ -3261,14 +3291,14 @@ index 016e42c3bd..eb3e04e34a 100644
    }
  
 diff --git a/lib/http2.c b/lib/http2.c
-index 9010179e57..52ed152885 100644
+index 9010179e57..1690e9407f 100644
 --- a/lib/http2.c
 +++ b/lib/http2.c
 @@ -46,6 +46,7 @@
  #include "bufref.h"
  #include "curlx/dynbuf.h"
  #include "headers.h"
-+#include "curlx/strdup.h"
++#include "curlx/strparse.h"
  #include "curl_share.h"
  
  #if NGHTTP2_VERSION_NUM < 0x010f00
@@ -3301,7 +3331,7 @@ index 9010179e57..52ed152885 100644
  #define H2_BINSETTINGS_LEN 80
  
  struct cf_h2_ctx {
-@@ -218,17 +222,72 @@ static size_t populate_settings(nghttp2_settings_entry *iv,
+@@ -218,17 +222,66 @@ static size_t populate_settings(nghttp2_settings_entry *iv,
                                  struct Curl_easy *data,
                                  struct cf_h2_ctx *ctx)
  {
@@ -3311,17 +3341,7 @@ index 9010179e57..52ed152885 100644
 +   * application. Format example: 1:65536;2:0;4:6291456;6:262144
 +   * See https://httpwg.org/specs/rfc7540.html#SETTINGS. */
 +  const char *settings = CURL_EASY_STR(data, STRING_HTTP2_SETTINGS);
-+  char *copy;
-+  char *setting;
 +  size_t i = 0;
-+
-+  /* TODO: validate setting IDs and values before submitting them. */
-+  /* Use Chrome's settings as the default. */
-+  if(!settings)
-+    settings = "1:65536;2:0;4:6291456;6:262144";
-+  copy = curlx_strdup(settings);
-+  if(!copy)
-+    return 0;
  
 -  iv[1].settings_id = NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE;
 -  iv[1].value = cf_h2_initial_win_size(data);
@@ -3329,48 +3349,52 @@ index 9010179e57..52ed152885 100644
 -    ctx->initial_win_size = iv[1].value;
 -  iv[2].settings_id = NGHTTP2_SETTINGS_ENABLE_PUSH;
 -  iv[2].value = !!data->multi->push_cb;
-+  for(setting = strtok(copy, ";"); setting && i < H2_SETTINGS_IV_LEN;
-+      setting = strtok(NULL, ";")) {
-+    unsigned long value = strtoul(setting + 2, NULL, 10);
-+    switch(setting[0]) {
-+    case '1':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_HEADER_TABLE_SIZE;
++  /* Use Chrome's settings as the default. */
++  if(!settings)
++    settings = "1:65536;2:0;4:6291456;6:262144";
+ 
+-  return 3;
++  while(i < H2_SETTINGS_IV_LEN) {
++    struct Curl_str setting;
++    const char *p;
++    curl_off_t id, value;
++
++    while(*settings == ';')
++      ++settings;
++    if(curlx_str_until(&settings, &setting, CURL_MAX_INPUT_LENGTH, ';'))
 +      break;
-+    case '2':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_ENABLE_PUSH;
-+      break;
-+    case '3':
-+      /* FIXME: We also need to notify curl_multi about this setting. */
-+      iv[i].settings_id = NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS;
-+      break;
-+    case '4':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE;
++    p = curlx_str(&setting);
++    if(curlx_str_number(&p, &id, UINT16_MAX) || curlx_str_single(&p, ':'))
++      continue;
++    curlx_str_passblanks(&p);
++    if(curlx_str_number(&p, &value, UINT32_MAX))
++      continue;
++    curlx_str_passblanks(&p);
++    if(p != settings)
++      continue;
++
++    switch(id) {
++    case NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE:
 +      if(ctx)
 +        ctx->initial_win_size = (uint32_t)value;
 +      break;
-+    case '5':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_MAX_FRAME_SIZE;
-+      break;
-+    case '6':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE;
-+      break;
-+    case '8':
-+      /* RFC 8441 extended CONNECT. */
-+      iv[i].settings_id = NGHTTP2_SETTINGS_ENABLE_CONNECT_PROTOCOL;
-+      break;
-+    case '9':
-+      /* RFC 9218 extensible priorities. */
-+      iv[i].settings_id = NGHTTP2_SETTINGS_NO_RFC7540_PRIORITIES;
++    case NGHTTP2_SETTINGS_HEADER_TABLE_SIZE:
++    case NGHTTP2_SETTINGS_ENABLE_PUSH:
++    /* curl_multi is not yet notified of this setting. */
++    case NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS:
++    case NGHTTP2_SETTINGS_MAX_FRAME_SIZE:
++    case NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE:
++    case NGHTTP2_SETTINGS_ENABLE_CONNECT_PROTOCOL:
++    case NGHTTP2_SETTINGS_NO_RFC7540_PRIORITIES:
 +      break;
 +    default:
 +      continue;
 +    }
++    iv[i].settings_id = (int32_t)id;
 +    iv[i].value = (uint32_t)value;
 +    i++;
 +  }
-+  curlx_free(copy);
- 
--  return 3;
++
 +  /* Up to Chrome 98, the SETTINGS frame contained a randomly chosen setting
 +   * number, possibly as a form of GREASE. It has since been removed.
 +   *
@@ -3383,7 +3407,7 @@ index 9010179e57..52ed152885 100644
  }
  
  static ssize_t populate_binsettings(uint8_t *binsettings,
-@@ -255,6 +314,101 @@ static CURLcode cf_h2_update_settings(struct cf_h2_ctx *ctx,
+@@ -255,6 +308,71 @@ static CURLcode cf_h2_update_settings(struct cf_h2_ctx *ctx,
    return CURLE_OK;
  }
  
@@ -3421,71 +3445,41 @@ index 9010179e57..52ed152885 100644
 +static CURLcode http2_set_stream_priorities(struct Curl_cfilter *cf,
 +                                            struct Curl_easy *data)
 +{
-+  CURLcode result;
-+  char *copy;
-+  char *stream;
++  const char *streams = CURL_EASY_STR(data, STRING_HTTP2_STREAMS);
++  struct Curl_str stream;
 +
-+  if(!CURL_EASY_STR(data, STRING_HTTP2_STREAMS))
-+    return CURLE_OK;
++  while(streams &&
++        !curlx_str_until(&streams, &stream, CURL_MAX_INPUT_LENGTH, ',')) {
++    const char *p = curlx_str(&stream);
++    /* stream ID : exclusive : dependency ID : weight */
++    curl_off_t fields[4];
++    size_t i;
++    CURLcode result;
 +
-+  copy = curlx_strdup(CURL_EASY_STR(data, STRING_HTTP2_STREAMS));
-+  if(!copy)
-+    return CURLE_OUT_OF_MEMORY;
-+
-+  stream = copy;
-+  while(stream) {
-+    char *next_stream = strchr(stream, ',');
-+    char *value;
-+    int32_t stream_id;
-+    int exclusive;
-+    int32_t dep_stream_id;
-+    int32_t weight;
-+
-+    if(next_stream)
-+      *next_stream++ = '\0';
-+
-+    if(!*stream)
-+      break;
-+
-+    value = strtok(stream, ":");
-+    if(!value)
-+      goto malformed;
-+    stream_id = (int32_t)atoi(value);
-+    value = strtok(NULL, ":");
-+    if(!value)
-+      goto malformed;
-+    exclusive = atoi(value);
-+    value = strtok(NULL, ":");
-+    if(!value)
-+      goto malformed;
-+    dep_stream_id = (int32_t)atoi(value);
-+    value = strtok(NULL, ":");
-+    if(!value)
-+      goto malformed;
-+    weight = (int32_t)atoi(value);
-+
-+    result = http2_set_stream_priority(cf, data, stream_id, dep_stream_id,
-+                                       weight, exclusive);
-+    if(result) {
-+      curlx_free(copy);
-+      return result;
++    for(i = 0; i < CURL_ARRAYSIZE(fields); ++i) {
++      while(*p == ':')
++        ++p;
++      curlx_str_passblanks(&p);
++      if(curlx_str_number(&p, &fields[i], INT32_MAX) ||
++         (p != streams && *p != ':'))
++        return CURLE_BAD_FUNCTION_ARGUMENT;
 +    }
 +
-+    stream = next_stream;
++    result = http2_set_stream_priority(cf, data, (int32_t)fields[0],
++                                       (int32_t)fields[2], (int32_t)fields[3],
++                                       (int)fields[1]);
++    if(result)
++      return result;
++    if(curlx_str_single(&streams, ','))
++      break;
 +  }
-+
-+  curlx_free(copy);
 +  return CURLE_OK;
-+
-+malformed:
-+  curlx_free(copy);
-+  return CURLE_BAD_FUNCTION_ARGUMENT;
 +}
 +
  #define H2_STREAM_CTX(ctx, data)                                         \
    ((struct h2_stream_ctx *)(                                             \
      (data) ? Curl_u32_ptrset_get(&(ctx)->streams, (data)->mid) : NULL))
-@@ -1773,18 +1927,26 @@ out:
+@@ -1773,18 +1891,26 @@ out:
    return result;
  }
  
@@ -3514,7 +3508,7 @@ index 9010179e57..52ed152885 100644
  }
  
  /*
-@@ -1793,12 +1955,23 @@ static int sweight_in_effect(const struct Curl_easy *data)
+@@ -1793,12 +1919,23 @@ static int sweight_in_effect(const struct Curl_easy *data)
   * struct.
   */
  
@@ -3541,7 +3535,7 @@ index 9010179e57..52ed152885 100644
  }
  
  /*
-@@ -1811,16 +1984,19 @@ static CURLcode h2_progress_egress(struct Curl_cfilter *cf,
+@@ -1811,16 +1948,19 @@ static CURLcode h2_progress_egress(struct Curl_cfilter *cf,
                                     struct Curl_easy *data)
  {
    struct cf_h2_ctx *ctx = cf->ctx;
@@ -3568,7 +3562,7 @@ index 9010179e57..52ed152885 100644
        CURL_TRC_CF(data, cf, "[%d] Queuing PRIORITY", stream->id);
        DEBUGASSERT(stream->id != -1);
        rv = nghttp2_submit_priority(ctx->h2, NGHTTP2_FLAG_NONE,
-@@ -2137,7 +2313,9 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+@@ -2137,7 +2277,9 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
    /* Check the initial windows size of the transfer (rate-limits?) and
     * send an updated settings on changes from previous value. */
    initial_win_size = cf_h2_initial_win_size(data);
@@ -3579,7 +3573,7 @@ index 9010179e57..52ed152885 100644
      result = cf_h2_update_settings(ctx, initial_win_size);
      if(result)
        goto out;
-@@ -2150,11 +2328,13 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+@@ -2150,11 +2292,13 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
    case HTTPREQ_PUT:
      data_prd.read_callback = req_body_read_callback;
      data_prd.source.ptr = NULL;
@@ -3595,7 +3589,7 @@ index 9010179e57..52ed152885 100644
                                         NULL, stream);
    }
  
-@@ -2488,8 +2668,15 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
+@@ -2488,8 +2632,15 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
      }
    }
  
@@ -3613,7 +3607,7 @@ index 9010179e57..52ed152885 100644
    if(rc) {
      failf(data, "nghttp2_session_set_local_window_size() failed: %s(%d)",
            nghttp2_strerror(rc), rc);
-@@ -2497,6 +2684,20 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
+@@ -2497,6 +2648,20 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
      goto out;
    }
  
@@ -3650,10 +3644,10 @@ index c3270da1cc..807f0ad6ae 100644
   * Store nghttp2 version info in this buffer.
 diff --git a/lib/impersonate.c b/lib/impersonate.c
 new file mode 100644
-index 0000000000..ce68a1f47d
+index 0000000000..c3b5508a29
 --- /dev/null
 +++ b/lib/impersonate.c
-@@ -0,0 +1,3003 @@
+@@ -0,0 +1,3165 @@
 +#include "curl_setup.h"
 +#include <curl/curl.h>
 +#include "impersonate.h"
@@ -3708,6 +3702,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -3759,6 +3758,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -3810,6 +3814,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -3861,6 +3870,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -3913,6 +3927,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -3965,6 +3984,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4018,6 +4042,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4071,6 +4100,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4124,6 +4158,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4179,6 +4218,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4234,6 +4278,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4289,6 +4338,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4344,6 +4398,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4399,6 +4458,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4454,6 +4518,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4534,6 +4603,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4614,6 +4688,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4697,6 +4776,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4708,6 +4792,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .alpn = true,
@@ -4732,7 +4817,14 @@ index 0000000000..ce68a1f47d
 +    .http3_tls_extension_order = "17613-51-0-43-57-13-65037-10-45-16-27",
 +    .quic_transport_parameters = "5:6291456;12584:0x4f524947;8:100;9:103;17:1@1,GREASE;6:6291456;GREASE;1:30000;4:15728640;7:6291456;3:1472;15:AUTO;32:65536",
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4775,6 +4867,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .alpn = true,
@@ -4799,7 +4892,14 @@ index 0000000000..ce68a1f47d
 +    .http3_tls_extension_order = "17613-51-0-43-57-13-65037-10-45-16-27",
 +    .quic_transport_parameters = "5:6291456;12584:0x4f524947;8:100;9:103;17:1@1,GREASE;6:6291456;GREASE;1:30000;4:15728640;7:6291456;3:1472;15:AUTO;32:65536",
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4842,6 +4942,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
@@ -4849,7 +4950,11 @@ index 0000000000..ce68a1f47d
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cache-control,cookie",
++    .http_header_order =
++      "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
++      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
@@ -4869,7 +4974,14 @@ index 0000000000..ce68a1f47d
 +    .http3_tls_extension_order = "0-16-65037-43-17613-57-45-13-51-10-51764-27",
 +    .quic_transport_parameters = "12584:0x4f524947;15:AUTO;GREASE;4:15728640;32:65536;5:6291456;9:103;1:30000;6:6291456;7:6291456;17:1@1,GREASE;3:1472;8:100",
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4886,7 +4998,6 @@ index 0000000000..ce68a1f47d
 +      "Accept-Encoding: gzip, deflate, br, zstd",
 +      "Accept-Language: en-US,en;q=0.9",
 +      "Priority: u=0, i",
-+      "Cache-Control: max-age=0",
 +    },
 +    .http3_headers = {
 +      "sec-ch-ua: \"Chromium\";v=\"152\", \"Not?A_Brand\";v=\"24\", \"Google Chrome\";v=\"152\"",
@@ -4895,8 +5006,8 @@ index 0000000000..ce68a1f47d
 +      "user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
 +      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
 +      "sec-fetch-site: none",
-+      "sec-fetch-mode: cors",
-+      "sec-fetch-dest: empty",
++      "sec-fetch-mode: navigate",
++      "sec-fetch-dest: document",
 +      "accept-encoding: gzip, deflate, br, zstd",
 +      "accept-language: en-US,en;q=0.9",
 +      "priority: u=1, i",
@@ -4911,6 +5022,7 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "11129.9.11,11129.9.7,52580.200109.1.18,11129.9.10,11129.9.8,44947.2.13,44947.2.14,44947.2.1,52580.200109.1.11,11129.9.15,44947.2.20,11129.9.1,11129.9.4,11129.9.12,44947.2.18,44947.2.15,11129.9.13,52580.200109.1.13,52580.200109.1.10,52580.200109.1.12,52580.200109.1.9,11129.9.6,52580.200109.1.7,11129.9.5,44947.2.6,52580.200109.1.19,44947.2.19,52580.200109.1.8",
@@ -4918,7 +5030,11 @@ index 0000000000..ce68a1f47d
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cache-control,cookie",
++    .http_header_order =
++      "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
++      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
@@ -4938,7 +5054,14 @@ index 0000000000..ce68a1f47d
 +    .http3_tls_extension_order = "0-16-65037-43-17613-57-45-13-51-10-51764-27",
 +    .quic_transport_parameters = "12584:0x4f524947;15:AUTO;GREASE;4:15728640;32:65536;5:6291456;9:103;1:30000;6:6291456;7:6291456;17:1@1,GREASE;3:1472;8:100",
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
 +    .http_headers = {
@@ -4955,7 +5078,6 @@ index 0000000000..ce68a1f47d
 +      "Accept-Encoding: gzip, deflate, br, zstd",
 +      "Accept-Language: en-US,en;q=0.9",
 +      "Priority: u=0, i",
-+      "Cache-Control: max-age=0",
 +    },
 +    .http3_headers = {
 +      "sec-ch-ua: \"Chromium\";v=\"152\", \"Not?A_Brand\";v=\"24\", \"Google Chrome\";v=\"152\"",
@@ -4964,8 +5086,8 @@ index 0000000000..ce68a1f47d
 +      "user-agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36",
 +      "accept: text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7",
 +      "sec-fetch-site: none",
-+      "sec-fetch-mode: cors",
-+      "sec-fetch-dest: empty",
++      "sec-fetch-mode: navigate",
++      "sec-fetch-dest: document",
 +      "accept-encoding: gzip, deflate, br, zstd",
 +      "accept-language: en-US,en;q=0.9",
 +      "priority: u=1, i",
@@ -4980,13 +5102,18 @@ index 0000000000..ce68a1f47d
 +    .curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .http3_curves = "X25519MLKEM768:X25519:P-256:P-384",
 +    .sig_hash_algs = "mldsa44:mldsa65:mldsa87:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512",
++    .http3_sig_hash_algs = "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:rsa_pkcs1_sha1",
 +    .cert_compression = "brotli",
 +    .tls_delegated_credentials = NULL,
 +    .tls_trust_anchors = "44947.2.1,44947.2.6,44947.2.13,44947.2.14,44947.2.15,44947.2.18,44947.2.19,44947.2.20,52580.200109.1.7,52580.200109.1.8,52580.200109.1.9,52580.200109.1.10,52580.200109.1.11,52580.200109.1.12,52580.200109.1.13,52580.200109.1.18,52580.200109.1.19,11129.9.1,11129.9.4,11129.9.5,11129.9.6,11129.9.7,11129.9.8,11129.9.10,11129.9.11,11129.9.12,11129.9.13,11129.9.15",
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cache-control,cookie",
++    .http_header_order =
++      "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
++      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
@@ -5005,7 +5132,14 @@ index 0000000000..ce68a1f47d
 +    .http3_tls_extension_order = "10-43-51764-27-17613-65037-45-16-51-13-0-57",
 +    .quic_transport_parameters = "5:6291456;8:100;7:6291456;4:15728640;17:1@GREASE,1;15:AUTO;3:1472;6:6291456;12584:0x4f524947;9:103;GREASE;1:30000;32:65536",
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,priority,cookie",
 +    .form_boundary = "webkit",
++    .quic_cid_length = "webkit",
++    .quic_initial_packet_number = 1,
 +    .tls_grease_sigalgs = true,
 +    .http2_stream_weight = 256,
 +    .http2_stream_exclusive = 1,
@@ -5023,7 +5157,6 @@ index 0000000000..ce68a1f47d
 +      "Accept-Encoding: gzip, deflate, br, zstd",
 +      "Accept-Language: en-US,en;q=0.9",
 +      "Priority: u=0, i",
-+      "Cache-Control: max-age=0",
 +    },
 +    .http3_headers = {
 +      "sec-ch-ua: \"Chromium\";v=\"154\", \"Google Chrome\";v=\"154\", \"Not A(Brand\";v=\"99\"",
@@ -5090,6 +5223,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -5141,6 +5279,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -5192,6 +5335,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -5243,6 +5391,11 @@ index 0000000000..ce68a1f47d
 +    .tls_signed_cert_timestamps = true,
 +    .tls_grease = true,
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
++      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
++      "accept-language,cookie",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -5559,8 +5712,8 @@ index 0000000000..ce68a1f47d
 +      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 +      "Accept-Language: en-US,en;q=0.9",
 +      "Accept-Encoding: gzip, deflate, br, zstd",
-+      "Sec-Fetch-Dest: empty",
-+      "Sec-Fetch-Mode: cors",
++      "Sec-Fetch-Dest: document",
++      "Sec-Fetch-Mode: navigate",
 +      "Sec-Fetch-Site: same-origin",
 +      "Priority: u=4",
 +      "TE: trailers",
@@ -5646,8 +5799,8 @@ index 0000000000..ce68a1f47d
 +      "Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
 +      "Accept-Language: en-US,en;q=0.9",
 +      "Accept-Encoding: gzip, deflate, br, zstd",
-+      "Sec-Fetch-Dest: empty",
-+      "Sec-Fetch-Mode: cors",
++      "Sec-Fetch-Dest: document",
++      "Sec-Fetch-Mode: navigate",
 +      "Sec-Fetch-Site: same-origin",
 +      "Priority: u=4",
 +      "TE: trailers",
@@ -6507,6 +6660,9 @@ index 0000000000..ce68a1f47d
 +    .http3_tls_extension_order = "0-10-16-5-13-18-51-45-43-57-27",
 +    .quic_transport_parameters = "9:8;14:64;15:AUTO;1:300000;4:16777216;5:2097152;6:2097152;7:2097152",
 +    .split_cookies = true,
++    .http_header_order_redirected =
++      "accept,referer,sec-fetch-site,sec-fetch-mode,user-agent,"
++      "accept-language,sec-fetch-dest,priority,accept-encoding,cookie",
 +    .form_boundary = "webkit",
 +    .http2_stream_weight = 0,
 +    .http2_stream_exclusive = 0,
@@ -6659,10 +6815,10 @@ index 0000000000..ce68a1f47d
 +const size_t num_impersonations = sizeof(impersonations) / sizeof(impersonations[0]);
 diff --git a/lib/impersonate.h b/lib/impersonate.h
 new file mode 100644
-index 0000000000..13298960d5
+index 0000000000..debfac80ab
 --- /dev/null
 +++ b/lib/impersonate.h
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,88 @@
 +#ifndef HEADER_CURL_IMPERSONATE_H
 +#define HEADER_CURL_IMPERSONATE_H
 +
@@ -6709,6 +6865,7 @@ index 0000000000..13298960d5
 +  const char *http2_pseudo_headers_order;
 +  const char *http2_settings;
 +  const char *http_header_order;
++  const char *http_header_order_redirected;
 +  const char *http3_http_header_order;
 +  const char *ws_http_header_order;
 +  int http2_window_update;
@@ -6947,7 +7104,7 @@ index a7b14601de..aacb7f390b 100644
  };
  
 diff --git a/lib/setopt.c b/lib/setopt.c
-index dff8a6dc12..8283046afe 100644
+index dff8a6dc12..c34324a88d 100644
 --- a/lib/setopt.c
 +++ b/lib/setopt.c
 @@ -45,8 +45,10 @@
@@ -7257,7 +7414,7 @@ index dff8a6dc12..8283046afe 100644
    case CURLOPT_SSL_SIGNATURE_ALGORITHMS:
      /*
       * Set accepted signature algorithms.
-@@ -2489,6 +2692,105 @@ static CURLcode setopt_cptr_misc(struct Curl_easy *data, CURLoption option,
+@@ -2489,6 +2692,109 @@ static CURLcode setopt_cptr_misc(struct Curl_easy *data, CURLoption option,
    return result;
  }
  
@@ -7316,6 +7473,10 @@ index dff8a6dc12..8283046afe 100644
 +    if(!setopt_valid_http_header_order(ptr))
 +      return CURLE_BAD_FUNCTION_ARGUMENT;
 +    return Curl_setstropt(data, STRING_HTTPHEADER_ORDER, ptr);
++  case CURLOPT_HTTPHEADER_ORDER_REDIRECTED:
++    if(!setopt_valid_http_header_order(ptr))
++      return CURLE_BAD_FUNCTION_ARGUMENT;
++    return Curl_setstropt(data, STRING_HTTPHEADER_ORDER_REDIRECTED, ptr);
 +  case CURLOPT_HTTP3_HTTPHEADER_ORDER:
 +    if(!setopt_valid_http_header_order(ptr))
 +      return CURLE_BAD_FUNCTION_ARGUMENT;
@@ -7363,7 +7524,7 @@ index dff8a6dc12..8283046afe 100644
  static CURLcode setopt_cptr(struct Curl_easy *data, CURLoption option,
                              char *ptr)
  {
-@@ -2500,6 +2802,7 @@ static CURLcode setopt_cptr(struct Curl_easy *data, CURLoption option,
+@@ -2500,6 +2806,7 @@ static CURLcode setopt_cptr(struct Curl_easy *data, CURLoption option,
  #if defined(USE_SSL) || defined(USE_SSH)
      setopt_cptr_ssl,
  #endif
@@ -7371,7 +7532,7 @@ index dff8a6dc12..8283046afe 100644
  #ifndef CURL_DISABLE_PROXY
      setopt_cptr_proxy,
  #endif
-@@ -2889,6 +3192,9 @@ CURLcode Curl_vsetopt(struct Curl_easy *data, CURLoption option, va_list param)
+@@ -2889,6 +3196,9 @@ CURLcode Curl_vsetopt(struct Curl_easy *data, CURLoption option, va_list param)
         way than being listed explicitly */
      switch(option) {
      case CURLOPT_HTTPHEADER:
@@ -8289,7 +8450,7 @@ index b189d52841..24e92bf56b 100644
  
  #endif /* USE_HTTP2 || USE_HTTP3 */
 diff --git a/lib/urldata.h b/lib/urldata.h
-index 249331d30b..1022f3f4dd 100644
+index 249331d30b..fc64ea42bf 100644
 --- a/lib/urldata.h
 +++ b/lib/urldata.h
 @@ -182,6 +182,7 @@ struct ConnectBits {
@@ -8387,7 +8548,7 @@ index 249331d30b..1022f3f4dd 100644
  #ifndef CURL_DISABLE_AWS
    STRING_AWS_SIGV4, /* Parameters for V4 signature */
  #endif
-@@ -807,6 +846,23 @@ enum dupstring {
+@@ -807,6 +846,24 @@ enum dupstring {
  #endif
    STRING_ECH_CONFIG,            /* CURLOPT_ECH_CONFIG */
    STRING_ECH_PUBLIC,            /* CURLOPT_ECH_PUBLIC */
@@ -8402,6 +8563,7 @@ index 249331d30b..1022f3f4dd 100644
 +  STRING_QUIC_CID_LENGTH,
 +  STRING_QUIC_TRANSPORT_PARAMETERS,
 +  STRING_HTTPHEADER_ORDER,
++  STRING_HTTPHEADER_ORDER_REDIRECTED,
 +  STRING_HTTP3_HTTPHEADER_ORDER,
 +  STRING_WS_HTTPHEADER_ORDER,
 +  STRING_TLS_EXTENSION_ORDER,
@@ -8411,7 +8573,7 @@ index 249331d30b..1022f3f4dd 100644
    STRING_SSL_SIGNATURE_ALGORITHMS, /* CURLOPT_SSL_SIGNATURE_ALGORITHMS */
  
    STRING_LAST /* not used, an end-of-list marker */
-@@ -881,6 +937,8 @@ struct UserDefined {
+@@ -881,6 +938,8 @@ struct UserDefined {
                                  download */
    curl_off_t set_resume_from;  /* continue [ftp] transfer from here */
    struct curl_slist *headers; /* linked list of extra headers */
@@ -8420,7 +8582,7 @@ index 249331d30b..1022f3f4dd 100644
    struct curl_httppost *httppost;  /* linked list of old POST data */
  #if !defined(CURL_DISABLE_MIME) || !defined(CURL_DISABLE_FORM_API)
    curl_mimepart *mimepostp;  /* MIME/POST data. */
-@@ -1048,6 +1106,7 @@ struct UserDefined {
+@@ -1048,6 +1107,7 @@ struct UserDefined {
    BIT(sep_headers);     /* handle host and proxy headers separately */
  #ifndef CURL_DISABLE_COOKIES
    BIT(cookiesession);   /* new cookie session? */
@@ -8428,7 +8590,7 @@ index 249331d30b..1022f3f4dd 100644
  #endif
    BIT(crlf);            /* convert crlf on ftp upload(?) */
  #ifdef USE_SSH
-@@ -1064,6 +1123,7 @@ struct UserDefined {
+@@ -1064,6 +1124,7 @@ struct UserDefined {
    BIT(get_filetime);     /* get the time and get of the remote file */
  #ifndef CURL_DISABLE_PROXY
    BIT(tunnel_thru_httpproxy); /* use CONNECT through an HTTP proxy */
@@ -8436,7 +8598,7 @@ index 249331d30b..1022f3f4dd 100644
  #endif
    BIT(prefer_ascii);     /* ASCII rather than binary */
    BIT(remote_append);    /* append, not overwrite, on upload */
-@@ -1107,7 +1167,20 @@ struct UserDefined {
+@@ -1107,7 +1168,20 @@ struct UserDefined {
    BIT(sasl_ir);         /* Enable/disable SASL initial response */
    BIT(tcp_keepalive);  /* use TCP keepalives */
    BIT(tcp_fastopen);   /* use TCP Fast Open */
@@ -8457,7 +8619,7 @@ index 249331d30b..1022f3f4dd 100644
    BIT(path_as_is);     /* allow dotdots? */
    BIT(pipewait);       /* wait for multiplex status before starting a new
                            connection */
-@@ -1132,7 +1205,14 @@ struct UserDefined {
+@@ -1132,7 +1206,14 @@ struct UserDefined {
  #ifndef CURL_DISABLE_WEBSOCKETS
    BIT(ws_raw_mode);
    BIT(ws_no_auto_pong);
@@ -9732,15 +9894,23 @@ index 043ee3c6a7..375f99d5f1 100644
      goto out;
  
 diff --git a/lib/vquic/cf-ngtcp2.c b/lib/vquic/cf-ngtcp2.c
-index 8cda37656d..4cf69f400b 100644
+index 8cda37656d..18e20e4e0d 100644
 --- a/lib/vquic/cf-ngtcp2.c
 +++ b/lib/vquic/cf-ngtcp2.c
-@@ -426,10 +426,182 @@ static nghttp3_callbacks ngh3_callbacks = {
+@@ -37,6 +37,7 @@
+ #include "progress.h"
+ #include "curlx/win32-fopen.h"
+ #include "curlx/dynbuf.h"
++#include "curlx/strparse.h"
+ #include "http1.h"
+ #include "select.h"
+ #include "transfer.h"
+@@ -426,10 +427,161 @@ static nghttp3_callbacks ngh3_callbacks = {
  #pragma GCC diagnostic pop
  #endif
  
 +static void h3_apply_setting(nghttp3_settings *settings,
-+                             unsigned long id, uint64_t value)
++                             curl_off_t id, uint64_t value)
 +{
 +  switch(id) {
 +  case 1: /* SETTINGS_QPACK_MAX_TABLE_CAPACITY */
@@ -9768,7 +9938,7 @@ index 8cda37656d..4cf69f400b 100644
 +  }
 +}
 +
-+static bool h3_setting_supported(unsigned long id)
++static bool h3_setting_supported(curl_off_t id)
 +{
 +  switch(id) {
 +  case 1:
@@ -9845,64 +10015,43 @@ index 8cda37656d..4cf69f400b 100644
 +                                   struct Curl_easy *data)
 +{
 +  const char *h3_settings = CURL_EASY_STR(data, STRING_HTTP3_SETTINGS);
-+  char *tmp;
-+  char *setting;
 +  size_t i = 0;
 +
-+  if(!h3_settings || !*h3_settings)
-+    return 0;
++  while(h3_settings && *h3_settings) {
++    struct Curl_str setting;
++    const char *p;
++    curl_off_t id, value;
 +
-+  tmp = curlx_strdup(h3_settings);
-+  if(!tmp)
-+    return 0;
-+
-+  setting = strtok(tmp, ";");
-+  while(setting) {
-+    char *colon = strchr(setting, ':');
-+    char *end = NULL;
-+    unsigned long id;
-+    unsigned long long value;
-+
-+    if(curl_strequal(setting, "GREASE")) {
++    while(*h3_settings == ';')
++      ++h3_settings;
++    if(curlx_str_until(&h3_settings, &setting, CURL_MAX_INPUT_LENGTH, ';'))
++      break;
++    if(curlx_str_casecompare(&setting, "GREASE")) {
 +      if(iv && (i < ivlen)) {
 +        if(h3_generate_grease_setting(data, &iv[i]))
 +          ++i;
 +      }
-+      setting = strtok(NULL, ";");
 +      continue;
 +    }
 +
-+    if(!colon) {
-+      setting = strtok(NULL, ";");
++    p = curlx_str(&setting);
++    curlx_str_passblanks(&p);
++    if(curlx_str_number(&p, &id, NGTCP2_MAX_VARINT) ||
++       curlx_str_single(&p, ':'))
 +      continue;
-+    }
-+    *colon = '\0';
-+    id = strtoul(setting, &end, 10);
-+    if(!*setting || (end && *end)) {
-+      setting = strtok(NULL, ";");
++    curlx_str_passblanks(&p);
++    if(curlx_str_number(&p, &value, NGTCP2_MAX_VARINT) ||
++       p != h3_settings || !h3_setting_supported(id))
 +      continue;
-+    }
-+    value = strtoull(colon + 1, &end, 10);
-+    if(!*(colon + 1) || (end && *end)) {
-+      setting = strtok(NULL, ";");
-+      continue;
-+    }
-+
-+    if(!h3_setting_supported(id)) {
-+      setting = strtok(NULL, ";");
-+      continue;
-+    }
 +
 +    h3_apply_setting(settings, id, (uint64_t)value);
 +    if(iv && (i < ivlen)) {
-+      iv[i].id = id;
++      iv[i].id = (uint64_t)id;
 +      iv[i].value = (uint64_t)value;
 +      ++i;
 +    }
-+    setting = strtok(NULL, ";");
 +  }
 +
-+  curlx_free(tmp);
 +  return i;
 +}
 +
@@ -9918,7 +10067,7 @@ index 8cda37656d..4cf69f400b 100644
    int rc;
  
    if(ngtcp2_conn_get_streams_uni_left(ctx->qconn) < 3) {
-@@ -437,7 +609,16 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
+@@ -437,7 +589,16 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
      return CURLE_QUIC_CONNECT_ERROR;
    }
  
@@ -9935,7 +10084,7 @@ index 8cda37656d..4cf69f400b 100644
  
    rc = nghttp3_conn_client_new(&ctx->h3conn,
                                 &ngh3_callbacks,
-@@ -445,10 +626,23 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
+@@ -445,10 +606,23 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
                                 Curl_nghttp3_mem(),
                                 cf);
    if(rc) {
@@ -9959,7 +10108,7 @@ index 8cda37656d..4cf69f400b 100644
    return Curl_cf_ngtcp2_h3_init_ctrls(ctx, data);
  }
  
-@@ -1084,7 +1278,7 @@ CURLcode Curl_cf_ngtcp2_create(struct Curl_cfilter **pcf,
+@@ -1084,7 +1258,7 @@ CURLcode Curl_cf_ngtcp2_create(struct Curl_cfilter **pcf,
      goto out;
    }
    result = Curl_cf_ngtcp2_ctx_init(ctx, origin, peer,
@@ -9968,7 +10117,7 @@ index 8cda37656d..4cf69f400b 100644
    if(!result)
      result = Curl_cf_create(&cf, &Curl_cft_http3, ctx);
    if(result)
-@@ -1126,7 +1320,8 @@ CURLcode Curl_cf_ngtcp2_insert_after(struct Curl_cfilter *cf_at,
+@@ -1126,7 +1300,8 @@ CURLcode Curl_cf_ngtcp2_insert_after(struct Curl_cfilter *cf_at,
      goto out;
    }
    result = Curl_cf_ngtcp2_ctx_init(ctx, origin, peer,
@@ -14060,7 +14209,7 @@ index 69554ee490..d0052604bd 100644
  # if unit tests are enabled, build a static library to link them with
  if BUILD_UNITTESTS
 diff --git a/src/config2setopts.c b/src/config2setopts.c
-index 736cdd3db1..42b57ca711 100644
+index 736cdd3db1..83aa9fb7a7 100644
 --- a/src/config2setopts.c
 +++ b/src/config2setopts.c
 @@ -403,6 +403,9 @@ static CURLcode ssl_setopts(struct OperationConfig *config, CURL *curl)
@@ -14166,7 +14315,7 @@ index 736cdd3db1..42b57ca711 100644
  
    return result;
  }
-@@ -713,6 +782,88 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
+@@ -713,6 +782,92 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
    if(config->hsts)
      MY_SETOPT_STR(curl, CURLOPT_HSTS, config->hsts);
  
@@ -14184,6 +14333,10 @@ index 736cdd3db1..42b57ca711 100644
 +    my_setopt_str(curl,
 +                  CURLOPT_HTTPHEADER_ORDER,
 +                  config->http_header_order);
++
++  if(config->http_header_order_redirected)
++    MY_SETOPT_STR(curl, CURLOPT_HTTPHEADER_ORDER_REDIRECTED,
++                  config->http_header_order_redirected);
 +
 +  if(config->http2_settings)
 +    my_setopt_str(curl,
@@ -14255,7 +14408,7 @@ index 736cdd3db1..42b57ca711 100644
    if(config->expect100timeout_ms > 0)
      my_setopt_long(curl, CURLOPT_EXPECT_100_TIMEOUT_MS,
                     config->expect100timeout_ms);
-@@ -882,6 +1033,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
+@@ -882,6 +1037,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
    if(config->haproxy_clientip)
      MY_SETOPT_STR(curl, CURLOPT_HAPROXY_CLIENT_IP, config->haproxy_clientip);
  
@@ -14266,7 +14419,7 @@ index 736cdd3db1..42b57ca711 100644
    MY_SETOPT_STR(curl, CURLOPT_PROXY_KEYPASSWD, config->proxy_key_passwd);
  
    return result;
-@@ -969,11 +1124,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
+@@ -969,11 +1128,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
      my_setopt_bitmask(curl, CURLOPT_HTTPAUTH, config->authtype);
  
    my_setopt_slist(curl, CURLOPT_HTTPHEADER, config->headers);
@@ -14282,7 +14435,7 @@ index 736cdd3db1..42b57ca711 100644
    }
  
    MY_SETOPT_STR(curl, CURLOPT_KEYPASSWD, config->key_passwd);
-@@ -1002,6 +1159,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
+@@ -1002,6 +1163,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
    if(result)
      return result;
  
@@ -14297,7 +14450,7 @@ index 736cdd3db1..42b57ca711 100644
      my_setopt_long(curl, CURLOPT_MIME_OPTIONS, config->mime_options);
  
 diff --git a/src/tool_cfgable.c b/src/tool_cfgable.c
-index 26b44f8438..4e6ea3cb4a 100644
+index 26b44f8438..5e03e1bd12 100644
 --- a/src/tool_cfgable.c
 +++ b/src/tool_cfgable.c
 @@ -49,6 +49,10 @@ struct OperationConfig *config_alloc(void)
@@ -14306,12 +14459,12 @@ index 26b44f8438..4e6ea3cb4a 100644
    config->tcp_nodelay = TRUE; /* enabled by default */
 +  config->http3_ssl_permute_extensions =
 +    CURL_HTTP3_SSL_PERMUTE_FALLBACK;
-+  /* -2: not given, an impersonation profile keeps its own value */
++  /* Leave the preset in effect unless explicitly overridden (-1 is valid). */
 +  config->quic_initial_packet_number = -2L;
    config->happy_eyeballs_timeout_ms = CURL_HET_DEFAULT;
    config->http09_allowed = FALSE;
    config->ftp_skip_ip = TRUE;
-@@ -100,6 +104,27 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -100,6 +104,28 @@ static void free_config_fields(struct OperationConfig *config)
    curlx_safefree(config->proto_str);
    curlx_safefree(config->proto_redir_str);
  
@@ -14320,6 +14473,7 @@ index 26b44f8438..4e6ea3cb4a 100644
 +  curlx_safefree(config->ssl_cert_compression);
 +  curlx_safefree(config->ws_ssl_cert_compression);
 +  curlx_safefree(config->http_header_order);
++  curlx_safefree(config->http_header_order_redirected);
 +  curlx_safefree(config->http2_pseudo_headers_order);
 +  curlx_safefree(config->http2_settings);
 +  curlx_safefree(config->http2_streams);
@@ -14339,7 +14493,7 @@ index 26b44f8438..4e6ea3cb4a 100644
    urlnode = config->url_list;
    while(urlnode) {
      struct getout *next = urlnode->next;
-@@ -150,7 +175,7 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -150,7 +176,7 @@ static void free_config_fields(struct OperationConfig *config)
    curlx_safefree(config->etag_save_file);
    curlx_safefree(config->etag_compare_file);
    curlx_safefree(config->ssl_ec_curves);
@@ -14348,7 +14502,7 @@ index 26b44f8438..4e6ea3cb4a 100644
    curlx_safefree(config->request_target);
    curlx_safefree(config->customrequest);
    curlx_safefree(config->krblevel);
-@@ -166,6 +191,8 @@ static void free_config_fields(struct OperationConfig *config)
+@@ -166,6 +192,8 @@ static void free_config_fields(struct OperationConfig *config)
    curl_slist_free_all(config->prequote);
  
    curl_slist_free_all(config->headers);
@@ -14358,7 +14512,7 @@ index 26b44f8438..4e6ea3cb4a 100644
  
    curl_mime_free(config->mimepost);
 diff --git a/src/tool_cfgable.h b/src/tool_cfgable.h
-index 7a587f6675..2c46b4855e 100644
+index 7a587f6675..f5beacdcd3 100644
 --- a/src/tool_cfgable.h
 +++ b/src/tool_cfgable.h
 @@ -118,6 +118,7 @@ struct OperationConfig {
@@ -14369,7 +14523,7 @@ index 7a587f6675..2c46b4855e 100644
    char *pubkey;
    char *hostpubmd5;
    char *hostpubsha256;
-@@ -126,15 +127,50 @@ struct OperationConfig {
+@@ -126,15 +127,51 @@ struct OperationConfig {
    char *etag_compare_file;
    char *customrequest;
    char *ssl_ec_curves;
@@ -14380,6 +14534,7 @@ index 7a587f6675..2c46b4855e 100644
    char *krblevel;
    char *request_target;
 +  char *http_header_order;
++  char *http_header_order_redirected;
 +  char *http2_pseudo_headers_order;
 +  char *http2_settings;
 +  long http2_window_update;
@@ -14420,7 +14575,7 @@ index 7a587f6675..2c46b4855e 100644
    struct curl_slist *proxyheaders;
    struct tool_mime *mimeroot;
    struct tool_mime *mimecurrent;
-@@ -192,6 +228,9 @@ struct OperationConfig {
+@@ -192,6 +229,9 @@ struct OperationConfig {
    long alivetime;           /* keepalive-time */
    long alivecnt;            /* keepalive-cnt */
    long gssapi_delegation;
@@ -14430,7 +14585,7 @@ index 7a587f6675..2c46b4855e 100644
    long expect100timeout_ms;
    long happy_eyeballs_timeout_ms; /* happy eyeballs timeout in milliseconds.
                                       0 is valid. default: CURL_HET_DEFAULT. */
-@@ -218,6 +257,7 @@ struct OperationConfig {
+@@ -218,6 +258,7 @@ struct OperationConfig {
    BIT(remote_name_all);   /* --remote-name-all */
    BIT(remote_time);
    BIT(cookiesession);       /* new session? */
@@ -14439,7 +14594,7 @@ index 7a587f6675..2c46b4855e 100644
    BIT(tr_encoding);         /* Transfer-Encoding please */
    BIT(use_resume);
 diff --git a/src/tool_getparam.c b/src/tool_getparam.c
-index 44825f83f2..dc634b785e 100644
+index 44825f83f2..171628779a 100644
 --- a/src/tool_getparam.c
 +++ b/src/tool_getparam.c
 @@ -76,6 +76,7 @@ static ParameterError getstrn(char **str, const char *val,
@@ -14466,11 +14621,13 @@ index 44825f83f2..dc634b785e 100644
    {"form-escape",                ARG_BOOL, ' ', C_FORM_ESCAPE},
    {"form-string",                ARG_STRG, ' ', C_FORM_STRING},
    {"ftp-account",                ARG_STRG, ' ', C_FTP_ACCOUNT},
-@@ -163,13 +166,30 @@ static const struct LongShort aliases[] = {
+@@ -163,13 +166,32 @@ static const struct LongShort aliases[] = {
    {"hostpubmd5",                 ARG_STRG, ' ', C_HOSTPUBMD5},
    {"hostpubsha256",              ARG_STRG, ' ', C_HOSTPUBSHA256},
    {"hsts",                       ARG_STRG|ARG_TLS, ' ', C_HSTS},
 +  {"http-header-order",          ARG_STRG, ' ', C_HTTP_HEADER_ORDER},
++  {"http-header-order-redirected", ARG_STRG, ' ', /* curl-impersonate */
++                                   C_HTTP_HEADER_ORDER_REDIRECTED},
    {"http0.9",                    ARG_BOOL, ' ', C_HTTP0_9},
    {"http1.0",                    ARG_NONE, '0', C_HTTP1_0},
    {"http1.1",                    ARG_NONE, ' ', C_HTTP1_1},
@@ -14497,7 +14654,7 @@ index 44825f83f2..dc634b785e 100644
  #ifndef CURL_DISABLE_HTTPSIG
    {"httpsig-algo",               ARG_STRG, ' ', C_HTTPSIG_ALGORITHM},
    {"httpsig-headers",            ARG_STRG, ' ', C_HTTPSIG_HEADERS},
-@@ -177,6 +197,7 @@ static const struct LongShort aliases[] = {
+@@ -177,6 +199,7 @@ static const struct LongShort aliases[] = {
    {"httpsig-keyid",              ARG_STRG, ' ', C_HTTPSIG_KEYID},
  #endif
    {"ignore-content-length",      ARG_BOOL, ' ', C_IGNORE_CONTENT_LENGTH},
@@ -14505,7 +14662,7 @@ index 44825f83f2..dc634b785e 100644
    {"include",                    ARG_BOOL, ' ', C_INCLUDE},
    {"insecure",                   ARG_BOOL, 'k', C_INSECURE},
    {"interface",                  ARG_STRG, ' ', C_INTERFACE},
-@@ -201,6 +222,7 @@ static const struct LongShort aliases[] = {
+@@ -201,6 +224,7 @@ static const struct LongShort aliases[] = {
    {"list-only",                  ARG_BOOL, 'l', C_LIST_ONLY},
    {"local-port",                 ARG_STRG, ' ', C_LOCAL_PORT},
    {"location",                   ARG_BOOL, 'L', C_LOCATION},
@@ -14513,7 +14670,7 @@ index 44825f83f2..dc634b785e 100644
    {"location-trusted",           ARG_BOOL, ' ', C_LOCATION_TRUSTED},
    {"login-options",              ARG_STRG, ' ', C_LOGIN_OPTIONS},
    {"mail-auth",                  ARG_STRG, ' ', C_MAIL_AUTH},
-@@ -252,6 +274,7 @@ static const struct LongShort aliases[] = {
+@@ -252,6 +276,7 @@ static const struct LongShort aliases[] = {
     C_PROXY_CERT},
    {"proxy-cert-type",            ARG_STRG|ARG_TLS, ' ', C_PROXY_CERT_TYPE},
    {"proxy-ciphers",              ARG_STRG|ARG_TLS, ' ', C_PROXY_CIPHERS},
@@ -14521,7 +14678,7 @@ index 44825f83f2..dc634b785e 100644
    {"proxy-crlfile",              ARG_FILE|ARG_TLS, ' ', C_PROXY_CRLFILE},
    {"proxy-digest",               ARG_BOOL, ' ', C_PROXY_DIGEST},
    {"proxy-header",               ARG_STRG, ' ', C_PROXY_HEADER},
-@@ -280,6 +303,10 @@ static const struct LongShort aliases[] = {
+@@ -280,6 +305,10 @@ static const struct LongShort aliases[] = {
    {"proxy1.0",                   ARG_STRG, ' ', C_PROXY1_0},
    {"proxytunnel",                ARG_BOOL, 'p', C_PROXYTUNNEL},
    {"pubkey",                     ARG_STRG, ' ', C_PUBKEY},
@@ -14532,7 +14689,7 @@ index 44825f83f2..dc634b785e 100644
    {"quote",                      ARG_STRG, 'Q', C_QUOTE},
    {"random-file",                ARG_FILE|ARG_DEPR, ' ', C_RANDOM_FILE},
    {"range",                      ARG_STRG, 'r', C_RANGE},
-@@ -305,8 +332,8 @@ static const struct LongShort aliases[] = {
+@@ -305,8 +334,8 @@ static const struct LongShort aliases[] = {
    {"sessionid",                  ARG_BOOL|ARG_NO, ' ', C_SESSIONID},
    {"show-error",                 ARG_BOOL, 'S', C_SHOW_ERROR},
    {"show-headers",               ARG_BOOL, 'i', C_SHOW_HEADERS},
@@ -14543,7 +14700,7 @@ index 44825f83f2..dc634b785e 100644
    {"silent",                     ARG_BOOL, 's', C_SILENT},
    {"skip-existing",              ARG_BOOL, ' ', C_SKIP_EXISTING},
    {"socks4",                     ARG_STRG, ' ', C_SOCKS4},
-@@ -319,6 +346,7 @@ static const struct LongShort aliases[] = {
+@@ -319,6 +348,7 @@ static const struct LongShort aliases[] = {
    {"socks5-hostname",            ARG_STRG, ' ', C_SOCKS5_HOSTNAME},
    {"speed-limit",                ARG_UNUM, 'Y', C_SPEED_LIMIT},
    {"speed-time",                 ARG_UNUM, 'y', C_SPEED_TIME},
@@ -14551,7 +14708,7 @@ index 44825f83f2..dc634b785e 100644
    {"ssl",                        ARG_BOOL|ARG_TLS, ' ', C_SSL},
    {"ssl-allow-beast",            ARG_BOOL|ARG_TLS, ' ', C_SSL_ALLOW_BEAST},
    {"ssl-auto-client-cert",       ARG_BOOL|ARG_TLS, ' ',
-@@ -343,8 +371,19 @@ static const struct LongShort aliases[] = {
+@@ -343,8 +373,19 @@ static const struct LongShort aliases[] = {
    {"tftp-blksize",               ARG_UNUM, ' ', C_TFTP_BLKSIZE},
    {"tftp-no-options",            ARG_BOOL, ' ', C_TFTP_NO_OPTIONS},
    {"time-cond",                  ARG_STRG, 'z', C_TIME_COND},
@@ -14571,7 +14728,7 @@ index 44825f83f2..dc634b785e 100644
    {"tls13-ciphers",              ARG_STRG|ARG_TLS, ' ', C_TLS13_CIPHERS},
    {"tlsauthtype",               ARG_STRG|ARG_TLS|ARG_DEPR, ' ', C_TLSAUTHTYPE},
    {"tlspassword",     ARG_STRG|ARG_TLS|ARG_CLEAR|ARG_DEPR, ' ', C_TLSPASSWORD},
-@@ -376,6 +415,10 @@ static const struct LongShort aliases[] = {
+@@ -376,6 +417,10 @@ static const struct LongShort aliases[] = {
    {"wdebug",                     ARG_BOOL, ' ', C_WDEBUG},
  #endif
    {"write-out",                  ARG_STRG, 'w', C_WRITE_OUT},
@@ -14582,7 +14739,7 @@ index 44825f83f2..dc634b785e 100644
    {"xattr",                      ARG_BOOL, ' ', C_XATTR},
  };
  
-@@ -1311,9 +1354,14 @@ static ParameterError parse_header(struct OperationConfig *config,
+@@ -1311,9 +1356,14 @@ static ParameterError parse_header(struct OperationConfig *config,
        curlx_dyn_init(&line, 1024 * 100);
        while(my_get_line(file, &line, &error)) {
          const char *ptr = curlx_dyn_ptr(&line);
@@ -14600,7 +14757,7 @@ index 44825f83f2..dc634b785e 100644
          if(err)
            break;
        }
-@@ -1331,6 +1379,10 @@ static ParameterError parse_header(struct OperationConfig *config,
+@@ -1331,6 +1381,10 @@ static ParameterError parse_header(struct OperationConfig *config,
      }
      if(cmd == C_PROXY_HEADER) /* --proxy-header */
        err = add2list(&config->proxyheaders, nextarg);
@@ -14611,7 +14768,7 @@ index 44825f83f2..dc634b785e 100644
      else
        err = add2list(&config->headers, nextarg);
    }
-@@ -1839,6 +1891,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
+@@ -1839,6 +1893,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
    case C_ALPN: /* --alpn */
      config->noalpn = !toggle;
      break;
@@ -14621,7 +14778,7 @@ index 44825f83f2..dc634b785e 100644
    case C_DISABLE_EPSV: /* --disable-epsv */
      config->disable_epsv = toggle;
      break;
-@@ -2014,6 +2069,37 @@ static ParameterError opt_bool(struct OperationConfig *config,
+@@ -2014,6 +2071,37 @@ static ParameterError opt_bool(struct OperationConfig *config,
    case C_TLS_EARLYDATA: /* --tls-earlydata */
      config->ssl_allow_earlydata = toggle;
      break;
@@ -14659,7 +14816,7 @@ index 44825f83f2..dc634b785e 100644
    case C_SUPPRESS_CONNECT_HEADERS: /* --suppress-connect-headers */
      config->suppress_connect_headers = toggle;
      break;
-@@ -2140,6 +2226,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
+@@ -2140,6 +2228,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
    case C_JUNK_SESSION_COOKIES: /* --junk-session-cookies */
      config->cookiesession = toggle;
      break;
@@ -14669,7 +14826,7 @@ index 44825f83f2..dc634b785e 100644
    case C_HEAD: /* --head */
      config->no_body = toggle;
      config->show_headers = toggle;
-@@ -2160,6 +2249,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
+@@ -2160,6 +2251,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
    case C_LIST_ONLY: /* --list-only */
      config->dirlistonly = toggle; /* only list names of the FTP directory */
      break;
@@ -14679,7 +14836,7 @@ index 44825f83f2..dc634b785e 100644
    case C_MANUAL: /* --manual */
      if(toggle)   /* --no-manual shows no manual... */
        return PARAM_MANUAL_REQUESTED;
-@@ -2219,6 +2311,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
+@@ -2219,6 +2313,9 @@ static ParameterError opt_bool(struct OperationConfig *config,
    case C_MPTCP: /* --mptcp */
      config->mptcp = toggle;
      break;
@@ -14689,7 +14846,7 @@ index 44825f83f2..dc634b785e 100644
    case C_LOCATION_TRUSTED: /* --location-trusted */
      config->unrestricted_auth = toggle;
      FALLTHROUGH();
-@@ -2713,6 +2808,120 @@ static ParameterError opt_string(struct OperationConfig *config,
+@@ -2713,6 +2810,124 @@ static ParameterError opt_string(struct OperationConfig *config,
        err = PARAM_BAD_USE;
      }
      break;
@@ -14715,6 +14872,10 @@ index 44825f83f2..dc634b785e 100644
 +    break;
 +  case C_HTTP_HEADER_ORDER: /* --http-header-order curl-impersonate */
 +    err = getstr(&config->http_header_order, nextarg, ALLOW_BLANK);
++    break;
++  case C_HTTP_HEADER_ORDER_REDIRECTED:
++    /* --http-header-order-redirected curl-impersonate */
++    err = getstr(&config->http_header_order_redirected, nextarg, ALLOW_BLANK);
 +    break;
 +  case C_HTTP2_SETTINGS:  /* --http2-settings curl-impersonate */
 +    if(!feature_http2)
@@ -14810,7 +14971,7 @@ index 44825f83f2..dc634b785e 100644
    case C_TRACE_CONFIG: /* --trace-config */
      global->trace_set = TRUE;
      if(set_trace_config(nextarg))
-@@ -2742,6 +2951,9 @@ static ParameterError opt_string(struct OperationConfig *config,
+@@ -2742,6 +2957,9 @@ static ParameterError opt_string(struct OperationConfig *config,
      else
        err = getstr(&config->hsts, nextarg, ALLOW_BLANK);
      break;
@@ -14820,7 +14981,7 @@ index 44825f83f2..dc634b785e 100644
    case C_COOKIE: /* --cookie */
      if(strchr(nextarg, '=')) {
        /* A cookie string must have a =-letter */
-@@ -2858,8 +3070,14 @@ static ParameterError opt_string(struct OperationConfig *config,
+@@ -2858,8 +3076,14 @@ static ParameterError opt_string(struct OperationConfig *config,
    case C_REQUEST_TARGET: /* --request-target */
      err = getstr(&config->request_target, nextarg, DENY_BLANK);
      break;
@@ -14836,7 +14997,7 @@ index 44825f83f2..dc634b785e 100644
      break;
    case C_OUTPUT_DIR: /* --output-dir */
 diff --git a/src/tool_getparam.h b/src/tool_getparam.h
-index 92495a4de6..8faa07a273 100644
+index 92495a4de6..b89c336973 100644
 --- a/src/tool_getparam.h
 +++ b/src/tool_getparam.h
 @@ -31,6 +31,7 @@
@@ -14863,11 +15024,12 @@ index 92495a4de6..8faa07a273 100644
    C_FORM_ESCAPE,
    C_FORM_STRING,
    C_FTP_ACCOUNT,
-@@ -118,18 +121,35 @@ typedef enum {
+@@ -118,18 +121,36 @@ typedef enum {
    C_HOSTPUBMD5,
    C_HOSTPUBSHA256,
    C_HSTS,
 +  C_HTTP_HEADER_ORDER,
++  C_HTTP_HEADER_ORDER_REDIRECTED,
    C_HTTP0_9,
    C_HTTP1_0,
    C_HTTP1_1,
@@ -14899,7 +15061,7 @@ index 92495a4de6..8faa07a273 100644
    C_INCLUDE,
    C_INSECURE,
    C_INTERFACE,
-@@ -151,6 +171,7 @@ typedef enum {
+@@ -151,6 +172,7 @@ typedef enum {
    C_LIST_ONLY,
    C_LOCAL_PORT,
    C_LOCATION,
@@ -14907,7 +15069,7 @@ index 92495a4de6..8faa07a273 100644
    C_LOCATION_TRUSTED,
    C_LOGIN_OPTIONS,
    C_MAIL_AUTH,
-@@ -201,6 +222,7 @@ typedef enum {
+@@ -201,6 +223,7 @@ typedef enum {
    C_PROXY_CERT,
    C_PROXY_CERT_TYPE,
    C_PROXY_CIPHERS,
@@ -14915,7 +15077,7 @@ index 92495a4de6..8faa07a273 100644
    C_PROXY_CRLFILE,
    C_PROXY_DIGEST,
    C_PROXY_HEADER,
-@@ -225,6 +247,9 @@ typedef enum {
+@@ -225,6 +248,9 @@ typedef enum {
    C_PROXY1_0,
    C_PROXYTUNNEL,
    C_PUBKEY,
@@ -14925,7 +15087,7 @@ index 92495a4de6..8faa07a273 100644
    C_QUOTE,
    C_RANDOM_FILE,
    C_RANGE,
-@@ -250,6 +275,7 @@ typedef enum {
+@@ -250,6 +276,7 @@ typedef enum {
    C_SESSIONID,
    C_SHOW_ERROR,
    C_SHOW_HEADERS,
@@ -14933,7 +15095,7 @@ index 92495a4de6..8faa07a273 100644
    C_SILENT,
    C_SIGNATURE_ALGORITHMS,
    C_SKIP_EXISTING,
-@@ -263,6 +289,7 @@ typedef enum {
+@@ -263,6 +290,7 @@ typedef enum {
    C_SOCKS5_HOSTNAME,
    C_SPEED_LIMIT,
    C_SPEED_TIME,
@@ -14941,7 +15103,7 @@ index 92495a4de6..8faa07a273 100644
    C_SSL,
    C_SSL_ALLOW_BEAST,
    C_SSL_AUTO_CLIENT_CERT,
-@@ -283,8 +310,19 @@ typedef enum {
+@@ -283,8 +311,19 @@ typedef enum {
    C_TFTP_BLKSIZE,
    C_TFTP_NO_OPTIONS,
    C_TIME_COND,
@@ -14961,7 +15123,7 @@ index 92495a4de6..8faa07a273 100644
    C_TLS13_CIPHERS,
    C_TLSAUTHTYPE,
    C_TLSPASSWORD,
-@@ -314,6 +352,10 @@ typedef enum {
+@@ -314,6 +353,10 @@ typedef enum {
    C_VERSION,
    C_VLAN_PRIORITY,
    C_WDEBUG,
@@ -15001,7 +15163,7 @@ index aaf69282c1..06941bed6f 100644
    if(built_in_protos[0]) {
  #ifndef CURL_DISABLE_IPFS
 diff --git a/src/tool_listhelp.c b/src/tool_listhelp.c
-index b6d3ddfd1d..4832ed5a03 100644
+index b6d3ddfd1d..ad190e2bd6 100644
 --- a/src/tool_listhelp.c
 +++ b/src/tool_listhelp.c
 @@ -37,6 +37,9 @@ const struct helptxt helptext[] = {
@@ -15034,7 +15196,17 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "    --form-escape",
      "Escape form fields using backslash",
      CURLHELP_HTTP | CURLHELP_UPLOAD | CURLHELP_POST | CURLHELP_IMAP |
-@@ -299,12 +308,45 @@ const struct helptxt helptext[] = {
+@@ -284,6 +293,9 @@ const struct helptxt helptext[] = {
+   { "    --hsts <filename>",
+     "Enable HSTS with this cache file",
+     CURLHELP_HTTP },
++  { "    --http-header-order-redirected <list>",
++    "Set header order on navigation redirects",
++    CURLHELP_HTTP },
+   { "    --http0.9",
+     "Allow HTTP/0.9 responses",
+     CURLHELP_HTTP },
+@@ -299,12 +311,45 @@ const struct helptxt helptext[] = {
    { "    --http2-prior-knowledge",
      "Use HTTP/2 without HTTP/1.1 Upgrade",
      CURLHELP_HTTP },
@@ -15080,7 +15252,7 @@ index b6d3ddfd1d..4832ed5a03 100644
  #ifndef CURL_DISABLE_HTTPSIG
    { "    --httpsig-algo <algorithm>",
      "Algorithm for HTTP Message Signatures",
-@@ -328,6 +370,9 @@ const struct helptxt helptext[] = {
+@@ -328,6 +373,9 @@ const struct helptxt helptext[] = {
    { "    --ignore-content-length",
      "Ignore the size of the remote resource",
      CURLHELP_HTTP | CURLHELP_FTP },
@@ -15090,7 +15262,7 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "-k, --insecure",
      "Allow insecure server connections",
      CURLHELP_TLS | CURLHELP_SFTP | CURLHELP_SCP | CURLHELP_SSH },
-@@ -460,6 +505,12 @@ const struct helptxt helptext[] = {
+@@ -460,6 +508,12 @@ const struct helptxt helptext[] = {
    { "    --no-sessionid",
      "Disable SSL session-ID reusing",
      CURLHELP_TLS },
@@ -15103,7 +15275,7 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "    --noproxy <no-proxy-list>",
      "List of hosts which do not use proxy",
      CURLHELP_PROXY },
-@@ -555,6 +606,9 @@ const struct helptxt helptext[] = {
+@@ -555,6 +609,9 @@ const struct helptxt helptext[] = {
    { "    --proxy-ciphers <list>",
      "TLS 1.2 (1.1, 1.0) ciphers to use for proxy",
      CURLHELP_PROXY | CURLHELP_TLS },
@@ -15113,7 +15285,7 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "    --proxy-crlfile <file>",
      "Set a CRL list for proxy",
      CURLHELP_PROXY | CURLHELP_TLS },
-@@ -627,6 +681,15 @@ const struct helptxt helptext[] = {
+@@ -627,6 +684,15 @@ const struct helptxt helptext[] = {
    { "    --pubkey <key>",
      "SSH Public key filename",
      CURLHELP_SFTP | CURLHELP_SCP | CURLHELP_SSH | CURLHELP_AUTH },
@@ -15129,7 +15301,7 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "-Q, --quote <command>",
      "Send command(s) to server before transfer",
      CURLHELP_FTP | CURLHELP_SFTP },
-@@ -706,6 +769,9 @@ const struct helptxt helptext[] = {
+@@ -706,6 +772,9 @@ const struct helptxt helptext[] = {
    { "    --sigalgs <list>",
      "TLS signature algorithms to use",
      CURLHELP_TLS },
@@ -15139,7 +15311,7 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "-s, --silent",
      "Silent mode",
      CURLHELP_IMPORTANT | CURLHELP_VERBOSE },
-@@ -742,6 +808,9 @@ const struct helptxt helptext[] = {
+@@ -742,6 +811,9 @@ const struct helptxt helptext[] = {
    { "-y, --speed-time <seconds>",
      "Trigger 'speed-limit' abort after this time",
      CURLHELP_CONNECTION | CURLHELP_TIMEOUT },
@@ -15149,7 +15321,7 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "    --ssl",
      "Try enabling TLS",
      CURLHELP_TLS | CURLHELP_IMAP | CURLHELP_POP3 | CURLHELP_SMTP |
-@@ -801,9 +870,18 @@ const struct helptxt helptext[] = {
+@@ -801,9 +873,18 @@ const struct helptxt helptext[] = {
    { "    --tls-earlydata",
      "Allow use of TLSv1.3 early data (0RTT)",
      CURLHELP_TLS },
@@ -15168,7 +15340,7 @@ index b6d3ddfd1d..4832ed5a03 100644
    { "    --tls13-ciphers <list>",
      "TLS 1.3 cipher suites to use",
      CURLHELP_TLS },
-@@ -888,6 +966,18 @@ const struct helptxt helptext[] = {
+@@ -888,6 +969,18 @@ const struct helptxt helptext[] = {
    { "-w, --write-out <format>",
      "Output FORMAT after completion",
      CURLHELP_VERBOSE },
