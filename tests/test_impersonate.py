@@ -802,6 +802,50 @@ def test_http3_initial_packet_number(
     assert response["quic"]["initial_packet_number"] in expected
 
 
+def _qlog_sent_packets(qlog_dir: str) -> list[tuple[str, int]]:
+    """Return (packet type, packet number) of the packets a qlog says were sent."""
+    packets = []
+    for name in sorted(os.listdir(qlog_dir)):
+        with open(os.path.join(qlog_dir, name), "r") as f:
+            # JSON-SEQ: one record per line, each led by a record separator.
+            for line in f:
+                line = line.strip("\x1e\r\n ")
+                if not line:
+                    continue
+                event = json.loads(line)
+                if event.get("name") == "transport:packet_sent":
+                    header = event["data"]["header"]
+                    packets.append((header["packet_type"], header["packet_number"]))
+    return packets
+
+
+def test_http3_shared_packet_number(pytestconfig: pytest.Config) -> None:
+    """Chrome numbers Initial, Handshake and 1-RTT packets from one counter."""
+    curl_binary = os.path.join(
+        pytestconfig.getoption("install_dir"), "bin", "curl-impersonate"
+    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        for attempt in range(2):
+            ret = _run_curl(
+                curl_binary,
+                env_vars={"QLOGDIR": tmpdir},
+                extra_args=["--impersonate", "chrome150", "--http3-only"],
+                urls=["https://fp.impersonate.pro/api/http3"],
+            )
+            if ret == 0:
+                break
+            logging.warning("HTTP/3 qlog attempt %d failed", attempt + 1)
+        assert ret == 0
+        packets = _qlog_sent_packets(tmpdir)
+
+    logging.debug("Packets sent: %s", packets)
+    assert {"initial", "handshake", "1RTT"} <= {kind for kind, _ in packets}
+    numbers = [number for _, number in packets]
+    assert numbers[0] == 1
+    assert numbers == sorted(set(numbers)), packets
+
+
 @pytest.mark.parametrize("proxy_scheme", ["socks5", "socks5h"])
 @pytest.mark.parametrize("http3_option", ["--http3", "--http3-only"])
 def test_http3_through_socks_udp_proxy(

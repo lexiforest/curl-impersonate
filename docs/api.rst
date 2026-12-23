@@ -193,6 +193,14 @@ HTTP/3 and QUIC
   ``CURLE_BAD_FUNCTION_ARGUMENT`` from ``curl_easy_setopt()``.
   Command line: ``--quic-initial-packet-number <num>`` (requires HTTP/3 support).
 
+``CURLOPT_QUIC_SHARED_PACKET_NUMBER`` (long)
+  When set to ``1``, the Initial, Handshake and application data packet number
+  spaces of an HTTP/3 connection take their packet numbers from one increasing
+  sequence, as Chrome does: a Handshake packet sent after Initial packets ``1``
+  and ``2`` is numbered ``3`` instead of ``0``. The default is ``0``, where each
+  packet number space counts on its own; Chrome impersonation profiles enable it.
+  Command line: ``--quic-shared-packet-number``.
+
 ``CURLOPT_QUIC_TRANSPORT_PARAMETERS`` (string)
   Sets QUIC transport parameters, in the format ``id:value;id:value``.
   Command line: ``--quic-transport-params <params>``.
