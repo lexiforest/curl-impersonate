@@ -3291,14 +3291,14 @@ index 016e42c3bd..09ba2a05fc 100644
    }
  
 diff --git a/lib/http2.c b/lib/http2.c
-index 9010179e57..52ed152885 100644
+index 9010179e57..1690e9407f 100644
 --- a/lib/http2.c
 +++ b/lib/http2.c
 @@ -46,6 +46,7 @@
  #include "bufref.h"
  #include "curlx/dynbuf.h"
  #include "headers.h"
-+#include "curlx/strdup.h"
++#include "curlx/strparse.h"
  #include "curl_share.h"
  
  #if NGHTTP2_VERSION_NUM < 0x010f00
@@ -3331,7 +3331,7 @@ index 9010179e57..52ed152885 100644
  #define H2_BINSETTINGS_LEN 80
  
  struct cf_h2_ctx {
-@@ -218,17 +222,72 @@ static size_t populate_settings(nghttp2_settings_entry *iv,
+@@ -218,17 +222,66 @@ static size_t populate_settings(nghttp2_settings_entry *iv,
                                  struct Curl_easy *data,
                                  struct cf_h2_ctx *ctx)
  {
@@ -3341,17 +3341,7 @@ index 9010179e57..52ed152885 100644
 +   * application. Format example: 1:65536;2:0;4:6291456;6:262144
 +   * See https://httpwg.org/specs/rfc7540.html#SETTINGS. */
 +  const char *settings = CURL_EASY_STR(data, STRING_HTTP2_SETTINGS);
-+  char *copy;
-+  char *setting;
 +  size_t i = 0;
-+
-+  /* TODO: validate setting IDs and values before submitting them. */
-+  /* Use Chrome's settings as the default. */
-+  if(!settings)
-+    settings = "1:65536;2:0;4:6291456;6:262144";
-+  copy = curlx_strdup(settings);
-+  if(!copy)
-+    return 0;
  
 -  iv[1].settings_id = NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE;
 -  iv[1].value = cf_h2_initial_win_size(data);
@@ -3359,48 +3349,52 @@ index 9010179e57..52ed152885 100644
 -    ctx->initial_win_size = iv[1].value;
 -  iv[2].settings_id = NGHTTP2_SETTINGS_ENABLE_PUSH;
 -  iv[2].value = !!data->multi->push_cb;
-+  for(setting = strtok(copy, ";"); setting && i < H2_SETTINGS_IV_LEN;
-+      setting = strtok(NULL, ";")) {
-+    unsigned long value = strtoul(setting + 2, NULL, 10);
-+    switch(setting[0]) {
-+    case '1':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_HEADER_TABLE_SIZE;
++  /* Use Chrome's settings as the default. */
++  if(!settings)
++    settings = "1:65536;2:0;4:6291456;6:262144";
+ 
+-  return 3;
++  while(i < H2_SETTINGS_IV_LEN) {
++    struct Curl_str setting;
++    const char *p;
++    curl_off_t id, value;
++
++    while(*settings == ';')
++      ++settings;
++    if(curlx_str_until(&settings, &setting, CURL_MAX_INPUT_LENGTH, ';'))
 +      break;
-+    case '2':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_ENABLE_PUSH;
-+      break;
-+    case '3':
-+      /* FIXME: We also need to notify curl_multi about this setting. */
-+      iv[i].settings_id = NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS;
-+      break;
-+    case '4':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE;
++    p = curlx_str(&setting);
++    if(curlx_str_number(&p, &id, UINT16_MAX) || curlx_str_single(&p, ':'))
++      continue;
++    curlx_str_passblanks(&p);
++    if(curlx_str_number(&p, &value, UINT32_MAX))
++      continue;
++    curlx_str_passblanks(&p);
++    if(p != settings)
++      continue;
++
++    switch(id) {
++    case NGHTTP2_SETTINGS_INITIAL_WINDOW_SIZE:
 +      if(ctx)
 +        ctx->initial_win_size = (uint32_t)value;
 +      break;
-+    case '5':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_MAX_FRAME_SIZE;
-+      break;
-+    case '6':
-+      iv[i].settings_id = NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE;
-+      break;
-+    case '8':
-+      /* RFC 8441 extended CONNECT. */
-+      iv[i].settings_id = NGHTTP2_SETTINGS_ENABLE_CONNECT_PROTOCOL;
-+      break;
-+    case '9':
-+      /* RFC 9218 extensible priorities. */
-+      iv[i].settings_id = NGHTTP2_SETTINGS_NO_RFC7540_PRIORITIES;
++    case NGHTTP2_SETTINGS_HEADER_TABLE_SIZE:
++    case NGHTTP2_SETTINGS_ENABLE_PUSH:
++    /* curl_multi is not yet notified of this setting. */
++    case NGHTTP2_SETTINGS_MAX_CONCURRENT_STREAMS:
++    case NGHTTP2_SETTINGS_MAX_FRAME_SIZE:
++    case NGHTTP2_SETTINGS_MAX_HEADER_LIST_SIZE:
++    case NGHTTP2_SETTINGS_ENABLE_CONNECT_PROTOCOL:
++    case NGHTTP2_SETTINGS_NO_RFC7540_PRIORITIES:
 +      break;
 +    default:
 +      continue;
 +    }
++    iv[i].settings_id = (int32_t)id;
 +    iv[i].value = (uint32_t)value;
 +    i++;
 +  }
-+  curlx_free(copy);
- 
--  return 3;
++
 +  /* Up to Chrome 98, the SETTINGS frame contained a randomly chosen setting
 +   * number, possibly as a form of GREASE. It has since been removed.
 +   *
@@ -3413,7 +3407,7 @@ index 9010179e57..52ed152885 100644
  }
  
  static ssize_t populate_binsettings(uint8_t *binsettings,
-@@ -255,6 +314,101 @@ static CURLcode cf_h2_update_settings(struct cf_h2_ctx *ctx,
+@@ -255,6 +308,71 @@ static CURLcode cf_h2_update_settings(struct cf_h2_ctx *ctx,
    return CURLE_OK;
  }
  
@@ -3451,71 +3445,41 @@ index 9010179e57..52ed152885 100644
 +static CURLcode http2_set_stream_priorities(struct Curl_cfilter *cf,
 +                                            struct Curl_easy *data)
 +{
-+  CURLcode result;
-+  char *copy;
-+  char *stream;
++  const char *streams = CURL_EASY_STR(data, STRING_HTTP2_STREAMS);
++  struct Curl_str stream;
 +
-+  if(!CURL_EASY_STR(data, STRING_HTTP2_STREAMS))
-+    return CURLE_OK;
++  while(streams &&
++        !curlx_str_until(&streams, &stream, CURL_MAX_INPUT_LENGTH, ',')) {
++    const char *p = curlx_str(&stream);
++    /* stream ID : exclusive : dependency ID : weight */
++    curl_off_t fields[4];
++    size_t i;
++    CURLcode result;
 +
-+  copy = curlx_strdup(CURL_EASY_STR(data, STRING_HTTP2_STREAMS));
-+  if(!copy)
-+    return CURLE_OUT_OF_MEMORY;
-+
-+  stream = copy;
-+  while(stream) {
-+    char *next_stream = strchr(stream, ',');
-+    char *value;
-+    int32_t stream_id;
-+    int exclusive;
-+    int32_t dep_stream_id;
-+    int32_t weight;
-+
-+    if(next_stream)
-+      *next_stream++ = '\0';
-+
-+    if(!*stream)
-+      break;
-+
-+    value = strtok(stream, ":");
-+    if(!value)
-+      goto malformed;
-+    stream_id = (int32_t)atoi(value);
-+    value = strtok(NULL, ":");
-+    if(!value)
-+      goto malformed;
-+    exclusive = atoi(value);
-+    value = strtok(NULL, ":");
-+    if(!value)
-+      goto malformed;
-+    dep_stream_id = (int32_t)atoi(value);
-+    value = strtok(NULL, ":");
-+    if(!value)
-+      goto malformed;
-+    weight = (int32_t)atoi(value);
-+
-+    result = http2_set_stream_priority(cf, data, stream_id, dep_stream_id,
-+                                       weight, exclusive);
-+    if(result) {
-+      curlx_free(copy);
-+      return result;
++    for(i = 0; i < CURL_ARRAYSIZE(fields); ++i) {
++      while(*p == ':')
++        ++p;
++      curlx_str_passblanks(&p);
++      if(curlx_str_number(&p, &fields[i], INT32_MAX) ||
++         (p != streams && *p != ':'))
++        return CURLE_BAD_FUNCTION_ARGUMENT;
 +    }
 +
-+    stream = next_stream;
++    result = http2_set_stream_priority(cf, data, (int32_t)fields[0],
++                                       (int32_t)fields[2], (int32_t)fields[3],
++                                       (int)fields[1]);
++    if(result)
++      return result;
++    if(curlx_str_single(&streams, ','))
++      break;
 +  }
-+
-+  curlx_free(copy);
 +  return CURLE_OK;
-+
-+malformed:
-+  curlx_free(copy);
-+  return CURLE_BAD_FUNCTION_ARGUMENT;
 +}
 +
  #define H2_STREAM_CTX(ctx, data)                                         \
    ((struct h2_stream_ctx *)(                                             \
      (data) ? Curl_u32_ptrset_get(&(ctx)->streams, (data)->mid) : NULL))
-@@ -1773,18 +1927,26 @@ out:
+@@ -1773,18 +1891,26 @@ out:
    return result;
  }
  
@@ -3544,7 +3508,7 @@ index 9010179e57..52ed152885 100644
  }
  
  /*
-@@ -1793,12 +1955,23 @@ static int sweight_in_effect(const struct Curl_easy *data)
+@@ -1793,12 +1919,23 @@ static int sweight_in_effect(const struct Curl_easy *data)
   * struct.
   */
  
@@ -3571,7 +3535,7 @@ index 9010179e57..52ed152885 100644
  }
  
  /*
-@@ -1811,16 +1984,19 @@ static CURLcode h2_progress_egress(struct Curl_cfilter *cf,
+@@ -1811,16 +1948,19 @@ static CURLcode h2_progress_egress(struct Curl_cfilter *cf,
                                     struct Curl_easy *data)
  {
    struct cf_h2_ctx *ctx = cf->ctx;
@@ -3598,7 +3562,7 @@ index 9010179e57..52ed152885 100644
        CURL_TRC_CF(data, cf, "[%d] Queuing PRIORITY", stream->id);
        DEBUGASSERT(stream->id != -1);
        rv = nghttp2_submit_priority(ctx->h2, NGHTTP2_FLAG_NONE,
-@@ -2137,7 +2313,9 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+@@ -2137,7 +2277,9 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
    /* Check the initial windows size of the transfer (rate-limits?) and
     * send an updated settings on changes from previous value. */
    initial_win_size = cf_h2_initial_win_size(data);
@@ -3609,7 +3573,7 @@ index 9010179e57..52ed152885 100644
      result = cf_h2_update_settings(ctx, initial_win_size);
      if(result)
        goto out;
-@@ -2150,11 +2328,13 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+@@ -2150,11 +2292,13 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
    case HTTPREQ_PUT:
      data_prd.read_callback = req_body_read_callback;
      data_prd.source.ptr = NULL;
@@ -3625,7 +3589,7 @@ index 9010179e57..52ed152885 100644
                                         NULL, stream);
    }
  
-@@ -2488,8 +2668,15 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
+@@ -2488,8 +2632,15 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
      }
    }
  
@@ -3643,7 +3607,7 @@ index 9010179e57..52ed152885 100644
    if(rc) {
      failf(data, "nghttp2_session_set_local_window_size() failed: %s(%d)",
            nghttp2_strerror(rc), rc);
-@@ -2497,6 +2684,20 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
+@@ -2497,6 +2648,20 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
      goto out;
    }
  
@@ -9915,15 +9879,23 @@ index 043ee3c6a7..375f99d5f1 100644
      goto out;
  
 diff --git a/lib/vquic/cf-ngtcp2.c b/lib/vquic/cf-ngtcp2.c
-index 8cda37656d..4cf69f400b 100644
+index 8cda37656d..18e20e4e0d 100644
 --- a/lib/vquic/cf-ngtcp2.c
 +++ b/lib/vquic/cf-ngtcp2.c
-@@ -426,10 +426,182 @@ static nghttp3_callbacks ngh3_callbacks = {
+@@ -37,6 +37,7 @@
+ #include "progress.h"
+ #include "curlx/win32-fopen.h"
+ #include "curlx/dynbuf.h"
++#include "curlx/strparse.h"
+ #include "http1.h"
+ #include "select.h"
+ #include "transfer.h"
+@@ -426,10 +427,161 @@ static nghttp3_callbacks ngh3_callbacks = {
  #pragma GCC diagnostic pop
  #endif
  
 +static void h3_apply_setting(nghttp3_settings *settings,
-+                             unsigned long id, uint64_t value)
++                             curl_off_t id, uint64_t value)
 +{
 +  switch(id) {
 +  case 1: /* SETTINGS_QPACK_MAX_TABLE_CAPACITY */
@@ -9951,7 +9923,7 @@ index 8cda37656d..4cf69f400b 100644
 +  }
 +}
 +
-+static bool h3_setting_supported(unsigned long id)
++static bool h3_setting_supported(curl_off_t id)
 +{
 +  switch(id) {
 +  case 1:
@@ -10028,64 +10000,43 @@ index 8cda37656d..4cf69f400b 100644
 +                                   struct Curl_easy *data)
 +{
 +  const char *h3_settings = CURL_EASY_STR(data, STRING_HTTP3_SETTINGS);
-+  char *tmp;
-+  char *setting;
 +  size_t i = 0;
 +
-+  if(!h3_settings || !*h3_settings)
-+    return 0;
++  while(h3_settings && *h3_settings) {
++    struct Curl_str setting;
++    const char *p;
++    curl_off_t id, value;
 +
-+  tmp = curlx_strdup(h3_settings);
-+  if(!tmp)
-+    return 0;
-+
-+  setting = strtok(tmp, ";");
-+  while(setting) {
-+    char *colon = strchr(setting, ':');
-+    char *end = NULL;
-+    unsigned long id;
-+    unsigned long long value;
-+
-+    if(curl_strequal(setting, "GREASE")) {
++    while(*h3_settings == ';')
++      ++h3_settings;
++    if(curlx_str_until(&h3_settings, &setting, CURL_MAX_INPUT_LENGTH, ';'))
++      break;
++    if(curlx_str_casecompare(&setting, "GREASE")) {
 +      if(iv && (i < ivlen)) {
 +        if(h3_generate_grease_setting(data, &iv[i]))
 +          ++i;
 +      }
-+      setting = strtok(NULL, ";");
 +      continue;
 +    }
 +
-+    if(!colon) {
-+      setting = strtok(NULL, ";");
++    p = curlx_str(&setting);
++    curlx_str_passblanks(&p);
++    if(curlx_str_number(&p, &id, NGTCP2_MAX_VARINT) ||
++       curlx_str_single(&p, ':'))
 +      continue;
-+    }
-+    *colon = '\0';
-+    id = strtoul(setting, &end, 10);
-+    if(!*setting || (end && *end)) {
-+      setting = strtok(NULL, ";");
++    curlx_str_passblanks(&p);
++    if(curlx_str_number(&p, &value, NGTCP2_MAX_VARINT) ||
++       p != h3_settings || !h3_setting_supported(id))
 +      continue;
-+    }
-+    value = strtoull(colon + 1, &end, 10);
-+    if(!*(colon + 1) || (end && *end)) {
-+      setting = strtok(NULL, ";");
-+      continue;
-+    }
-+
-+    if(!h3_setting_supported(id)) {
-+      setting = strtok(NULL, ";");
-+      continue;
-+    }
 +
 +    h3_apply_setting(settings, id, (uint64_t)value);
 +    if(iv && (i < ivlen)) {
-+      iv[i].id = id;
++      iv[i].id = (uint64_t)id;
 +      iv[i].value = (uint64_t)value;
 +      ++i;
 +    }
-+    setting = strtok(NULL, ";");
 +  }
 +
-+  curlx_free(tmp);
 +  return i;
 +}
 +
@@ -10101,7 +10052,7 @@ index 8cda37656d..4cf69f400b 100644
    int rc;
  
    if(ngtcp2_conn_get_streams_uni_left(ctx->qconn) < 3) {
-@@ -437,7 +609,16 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
+@@ -437,7 +589,16 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
      return CURLE_QUIC_CONNECT_ERROR;
    }
  
@@ -10118,7 +10069,7 @@ index 8cda37656d..4cf69f400b 100644
  
    rc = nghttp3_conn_client_new(&ctx->h3conn,
                                 &ngh3_callbacks,
-@@ -445,10 +626,23 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
+@@ -445,10 +606,23 @@ static CURLcode init_ngh3_conn(struct Curl_cfilter *cf,
                                 Curl_nghttp3_mem(),
                                 cf);
    if(rc) {
@@ -10142,7 +10093,7 @@ index 8cda37656d..4cf69f400b 100644
    return Curl_cf_ngtcp2_h3_init_ctrls(ctx, data);
  }
  
-@@ -1084,7 +1278,7 @@ CURLcode Curl_cf_ngtcp2_create(struct Curl_cfilter **pcf,
+@@ -1084,7 +1258,7 @@ CURLcode Curl_cf_ngtcp2_create(struct Curl_cfilter **pcf,
      goto out;
    }
    result = Curl_cf_ngtcp2_ctx_init(ctx, origin, peer,
@@ -10151,7 +10102,7 @@ index 8cda37656d..4cf69f400b 100644
    if(!result)
      result = Curl_cf_create(&cf, &Curl_cft_http3, ctx);
    if(result)
-@@ -1126,7 +1320,8 @@ CURLcode Curl_cf_ngtcp2_insert_after(struct Curl_cfilter *cf_at,
+@@ -1126,7 +1300,8 @@ CURLcode Curl_cf_ngtcp2_insert_after(struct Curl_cfilter *cf_at,
      goto out;
    }
    result = Curl_cf_ngtcp2_ctx_init(ctx, origin, peer,
