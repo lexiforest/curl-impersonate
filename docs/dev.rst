@@ -67,13 +67,19 @@ directly into the C preset. An omitted preset field defaults to false (sorting).
 TLS expectations include hex-encoded ``trust_anchor_ids`` and use
 ``trust_anchors_permute`` to allow shuffled order only when enabled.
 
-Chrome profiles with HTTP/3 options also get three QUIC fields that option
-profiles do not carry: ``quic_initial_packet_number = 1``,
-``quic_cid_length = "webkit"`` (empty source, 8-byte destination connection ID)
-and BoringSSL's default list as ``http3_sig_hash_algs``, since Chrome's QUIC
-handshake sends neither ML-DSA nor signature-algorithm GREASE. Explicit
-``quic_initial_packet_number``, ``quic_cid_length`` or
-``http3_tls_signature_hashes`` values in the profile override these defaults.
+Chrome profiles with ``http_version`` set to ``v3``, HTTP/3 settings or QUIC
+transport parameters must include three fields from the browser's HTTP/3
+capture in ``fingerprint``.
+
+* ``http3_tls_signature_hashes`` lists the algorithm names in the order
+  advertised in the QUIC ClientHello. The TCP list can differ.
+* ``quic_cid_length`` selects the connection ID length profile (``webkit``
+  or ``firefox``) that matches the observed source and destination lengths.
+* ``quic_initial_packet_number`` specifies the first packet number. Values
+  from ``0`` to ``2147483647`` are fixed and ``-1`` selects randomization.
+
+If a required field is missing or ``null``, generation stops before writing
+any files and reports the profile name and affected fields.
 
 The generator consumes structured fingerprint options, not packet captures.
 A profile may additionally supply ``signature.tls_client_hello`` or

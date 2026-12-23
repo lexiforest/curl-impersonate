@@ -221,26 +221,27 @@ def tls_trust_anchors_permute(fp):
     return chrome_major_version(fp) in (152, 153)
 
 
-# BoringSSL's default verify list. Chrome's QUIC handshake keeps it and adds
-# neither ML-DSA nor signature-algorithm GREASE, unlike its TCP handshake.
-CHROME_HTTP3_SIG_HASH_ALGS = (
-    "ecdsa_secp256r1_sha256", "rsa_pss_rsae_sha256", "rsa_pkcs1_sha256",
-    "ecdsa_secp384r1_sha384", "rsa_pss_rsae_sha384", "rsa_pkcs1_sha384",
-    "rsa_pss_rsae_sha512", "rsa_pkcs1_sha512", "rsa_pkcs1_sha1",
-)
+def validate_chrome_http3(fp, name):
+    """Require the QUIC values observed for this Chrome profile."""
+    if fp.get("client", "").lower() != "chrome":
+        return
+    if not (fp.get("quic_transport_parameters") or fp.get("http3_settings")
+            or fp.get("http_version") == "v3"):
+        return
 
-
-def chrome_http3_defaults(fp):
-    """QUIC handshake fields of Chrome that option profiles do not carry."""
-    if chrome_major_version(fp) is None or not fp.get("quic_transport_parameters"):
-        return {}
-    return {
-        "http3_sig_hash_algs": ":".join(CHROME_HTTP3_SIG_HASH_ALGS),
-        # Empty source and 8-byte destination connection ID.
-        "quic_cid_length": "webkit",
-        # quiche's FirstSendingPacketNumber().
-        "quic_initial_packet_number": 1,
-    }
+    errors = []
+    hashes = fp.get("http3_tls_signature_hashes")
+    if not isinstance(hashes, list) or not hashes or not all(
+        isinstance(item, str) and item.strip() for item in hashes
+    ):
+        errors.append("http3_tls_signature_hashes (non-empty list of algorithm names)")
+    if fp.get("quic_cid_length") not in ("webkit", "firefox"):
+        errors.append("quic_cid_length (webkit or firefox)")
+    number = fp.get("quic_initial_packet_number")
+    if type(number) is not int or not -1 <= number <= 2147483647:
+        errors.append("quic_initial_packet_number (integer from -1 to 2147483647)")
+    if errors:
+        raise ValueError(f"{name}: Chrome HTTP/3 fingerprint requires " + ", ".join(errors))
 
 
 def trust_anchor_wire_id(anchor):
@@ -267,6 +268,7 @@ def trust_anchor_wire_id(anchor):
 
 def render_preset(profile, target, limit):
     fp = profile["fingerprint"]
+    validate_chrome_http3(fp, profile.get("name", target))
     fields = {"target": target, "alias": target}
     lines = ["  {"]
 
@@ -289,7 +291,6 @@ def render_preset(profile, target, limit):
         raise ValueError(f"unsupported or missing version/cipher: {exc}") from exc
     for key, value in fields.items():
         emit(key, value)
-    http3_defaults = chrome_http3_defaults(fp)
     lines.extend([
         f"    .httpversion = {http},",
         f"    .ssl_version = {tls} | CURL_SSLVERSION_MAX_DEFAULT,",
@@ -306,8 +307,6 @@ def render_preset(profile, target, limit):
         if source in fp:
             value = fp[source]
             emit(dest, None if value is None else separator.join(value) or None)
-        elif dest in http3_defaults:
-            emit(dest, http3_defaults[dest])
     for source, dest in (
         ("tls_alpn", "alpn"), ("tls_alps", "alps"),
         ("tls_ech", "ech"), ("header_order", "http_header_order"),
@@ -350,8 +349,8 @@ def render_preset(profile, target, limit):
                 value = None
             emit(key, value)
     for key in ("quic_cid_length", "quic_initial_packet_number"):
-        if key in fp or key in http3_defaults:
-            emit(key, fp.get(key, http3_defaults.get(key)))
+        if fp.get(key) is not None:
+            emit(key, fp[key])
     grease_sigalgs = tls_grease_sigalgs_enabled(fp)
     if grease_sigalgs or "tls_grease_sigalgs" in fp:
         emit("tls_grease_sigalgs", grease_sigalgs)
