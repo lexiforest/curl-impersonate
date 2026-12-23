@@ -659,6 +659,55 @@ def _assert_http3_signature(response: HTTP3Response, expected: HTTP3Expected) ->
         ]
 
 
+@pytest.mark.parametrize("profile, override, expected", [
+    ("chrome150", None, 1),
+    ("firefox147", None, -1),
+    ("chrome150", 0, 0),
+    ("chrome150", -1, -1),
+    ("chrome150", 7, 7),
+])
+def test_http3_initial_packet_number(
+    pytestconfig: pytest.Config, tmp_path: pathlib.Path,
+    profile: str, override: int | None, expected: int,
+) -> None:
+    """Check the first outgoing QUIC Initial without a remote HTTP/3 server."""
+    binary = "curl-impersonate.exe" if sys.platform == "win32" else "curl-impersonate"
+    curl = pathlib.Path(pytestconfig.getoption("install_dir")) / "bin" / binary
+    args = [
+        str(curl.resolve()), "--disable", "--noproxy", "*", "--http3-only",
+        "--impersonate", profile,
+    ]
+    if override is not None:
+        args.extend(["--quic-initial-packet-number", str(override)])
+
+    # The socket never replies. Only the first outgoing packet matters.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+        server.bind(("127.0.0.1", 0))
+        port = server.getsockname()[1]
+        result = subprocess.run(
+            [*args, "--max-time", "0.5", f"https://127.0.0.1:{port}/"],
+            env={**os.environ, "QLOGDIR": str(tmp_path)},
+            capture_output=True, text=True, timeout=5,
+        )
+
+    # ngtcp2 writes JSON sequences. An empty source CID yields ".sqlog".
+    for path in tmp_path.glob("*.sqlog"):
+        for record in path.read_bytes().split(b"\x1e"):
+            if not record.strip():
+                continue
+            event = json.loads(record)
+            if event.get("name") == "transport:packet_sent":
+                header = event["data"]["header"]
+                assert header["packet_type"] == "initial"
+                number = header["packet_number"]
+                if expected == -1:
+                    assert 1 <= number <= 1024
+                else:
+                    assert number == expected
+                return
+    pytest.fail(f"No outgoing QUIC packet in qlog: {result.stderr}")
+
+
 @pytest.mark.parametrize(
     "curl_binary, env_vars, ld_preload, profile", HTTP3_CLIENTS
 )
