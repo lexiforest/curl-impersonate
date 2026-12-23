@@ -14450,7 +14450,7 @@ index 736cdd3db1..83aa9fb7a7 100644
      my_setopt_long(curl, CURLOPT_MIME_OPTIONS, config->mime_options);
  
 diff --git a/src/tool_cfgable.c b/src/tool_cfgable.c
-index 26b44f8438..5e03e1bd12 100644
+index 26b44f8438..ce52fdb0ef 100644
 --- a/src/tool_cfgable.c
 +++ b/src/tool_cfgable.c
 @@ -49,6 +49,10 @@ struct OperationConfig *config_alloc(void)
@@ -14459,7 +14459,7 @@ index 26b44f8438..5e03e1bd12 100644
    config->tcp_nodelay = TRUE; /* enabled by default */
 +  config->http3_ssl_permute_extensions =
 +    CURL_HTTP3_SSL_PERMUTE_FALLBACK;
-+  /* Leave the preset in effect unless explicitly overridden (-1 is valid). */
++  /* -2: not given, an impersonation profile keeps its own value */
 +  config->quic_initial_packet_number = -2L;
    config->happy_eyeballs_timeout_ms = CURL_HET_DEFAULT;
    config->http09_allowed = FALSE;

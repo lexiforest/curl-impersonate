@@ -756,6 +756,52 @@ def test_http3_fingerprint(
     _assert_http3_signature(response, expected)
 
 
+@pytest.mark.parametrize(
+    "profile, extra_args, expected",
+    [
+        pytest.param("chrome150", [], range(1, 2), id="chrome150"),
+        pytest.param("firefox147", [], range(1, 1025), id="firefox147"),
+        pytest.param(
+            "chrome150",
+            ["--quic-initial-packet-number", "7"],
+            range(7, 8),
+            id="chrome150-option",
+        ),
+    ],
+)
+def test_http3_initial_packet_number(
+    pytestconfig: pytest.Config,
+    profile: str,
+    extra_args: list[str],
+    expected: range,
+) -> None:
+    """The profile's QUIC initial packet number applies unless the option is given."""
+    curl_binary = os.path.join(
+        pytestconfig.getoption("install_dir"), "bin", "curl-impersonate"
+    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        output = os.path.join(tmpdir, "fingerprint.json")
+        for attempt in range(2):
+            ret = _run_curl(
+                curl_binary,
+                env_vars=None,
+                extra_args=["--impersonate", profile, "--http3-only", *extra_args],
+                urls=["https://fp.impersonate.pro/api/http3"],
+                output=output,
+            )
+            if ret == 0:
+                break
+            logging.warning("HTTP/3 packet number attempt %d failed", attempt + 1)
+        assert ret == 0
+
+        with open(output, "r") as f:
+            response = json.load(f)
+
+    assert "quic" in response, response.get("info", response)
+    assert response["quic"]["initial_packet_number"] in expected
+
+
 @pytest.mark.parametrize("proxy_scheme", ["socks5", "socks5h"])
 @pytest.mark.parametrize("http3_option", ["--http3", "--http3-only"])
 def test_http3_through_socks_udp_proxy(
