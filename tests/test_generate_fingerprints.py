@@ -232,6 +232,28 @@ def test_quic_options_optional_outside_chrome_http3(profile, client):
     assert "http3_sig_hash_algs" not in preset
 
 
+@pytest.mark.parametrize("shared", [True, False, None])
+def test_quic_shared_packet_number(profile, shared):
+    fp = profile["fingerprint"]
+    fp.update(http_version="v2", tls_version="1.2", client="chrome", client_version="154")
+    if shared is not None:
+        fp["quic_shared_packet_number"] = shared
+    preset = generator.render_preset(profile, "example", 32)
+    if shared is None:
+        assert "quic_shared_packet_number" not in preset
+    else:
+        assert f".quic_shared_packet_number = {str(shared).lower()}," in preset
+
+
+@pytest.mark.parametrize("value", [1, 0, "true"])
+def test_invalid_quic_shared_packet_number(profile, value):
+    fp = profile["fingerprint"]
+    fp.update(http_version="v2", tls_version="1.2", client="chrome", client_version="154")
+    fp["quic_shared_packet_number"] = value
+    with pytest.raises(ValueError, match="quic_shared_packet_number"):
+        generator.render_preset(profile, "example", 32)
+
+
 @pytest.mark.parametrize("missing", ["extension", "hashes"])
 def test_tls_grease_sigalgs_requires_algorithms(profile, missing):
     fp = profile["fingerprint"]

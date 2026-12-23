@@ -351,6 +351,11 @@ def render_preset(profile, target, limit):
     for key in ("quic_cid_length", "quic_initial_packet_number"):
         if fp.get(key) is not None:
             emit(key, fp[key])
+    shared = fp.get("quic_shared_packet_number")
+    if shared is not None:
+        if type(shared) is not bool:
+            raise ValueError(f"{target}: quic_shared_packet_number must be true or false")
+        emit("quic_shared_packet_number", shared)
     grease_sigalgs = tls_grease_sigalgs_enabled(fp)
     if grease_sigalgs or "tls_grease_sigalgs" in fp:
         emit("tls_grease_sigalgs", grease_sigalgs)

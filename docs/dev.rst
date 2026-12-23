@@ -81,6 +81,10 @@ capture in ``fingerprint``.
 If a required field is missing or ``null``, generation stops before writing
 any files and reports the profile name and affected fields.
 
+``quic_shared_packet_number`` is optional. Set it to ``true`` when the capture
+shows Initial, Handshake and 1-RTT packets numbered from one sequence, as
+Chrome does. An omitted field leaves the preset on separate sequences.
+
 The generator consumes structured fingerprint options, not packet captures.
 A profile may additionally supply ``signature.tls_client_hello`` or
 ``signature.http3`` to preserve explicit signature captures.
