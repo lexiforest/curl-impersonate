@@ -139,7 +139,7 @@ jobs:
           echo "CC=${{ github.workspace }}/zigshim/cc" >> $GITHUB_ENV
           echo "CXX=${{ github.workspace }}/zigshim/cxx" >> $GITHUB_ENV
           echo "AR=${{ github.workspace }}/zigshim/ar" >> $GITHUB_ENV
-          echo "ZIG_FLAGS=${{ matrix.zigflags }}" >> $GITHUB_ENV
+          echo "ZIG_FLAGS=-g0 ${{ matrix.zigflags }}" >> $GITHUB_ENV
 
       - name: Set up Android NDK
         if: matrix.platform == 'android'
