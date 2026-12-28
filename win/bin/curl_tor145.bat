@@ -23,6 +23,7 @@
     --http2-settings "1:65536;2:0;4:131072;5:16384" ^
     --http2-pseudo-headers-order "mpas" ^
     --http2-window-update 12517377 ^
+    --http2-streams 15:0 ^
     --http2-stream-weight 42 ^
     --http2-stream-exclusive 0 ^
     --compressed ^
