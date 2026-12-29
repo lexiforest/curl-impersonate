@@ -129,16 +129,33 @@ HTTP/2
   Command line: ``--http2-settings <settings>``.
 
 ``CURLOPT_HTTP2_WINDOW_UPDATE`` (long)
-  Sets the initial HTTP/2 window update value. For example: ``15663105``.
+  Sets the initial connection-level WINDOW_UPDATE increment on stream 0.
+  For example, ``15663105`` increases the connection window by that many bytes.
   Command line: ``--http2-window-update <integer>``.
 
 ``CURLOPT_HTTP2_STREAMS`` (string)
-  Sets the initial streams settings for HTTP/2.
+  Use ``first_id:target_window`` to set the first request stream ID and
+  per-stream receive window in bytes on a new HTTP/2 connection. The ID must
+  be positive and odd. For example, ``3:12582912`` starts on stream 3 and
+  raises each request's window to 12 MiB with a WINDOW_UPDATE after HEADERS.
+  The increment is the target minus SETTINGS_INITIAL_WINDOW_SIZE. A zero or
+  negative difference sends no update. Use ``15:0`` to set only the first
+  stream ID or ``0`` to disable both overrides.
+
+  The old four-field format for standalone PRIORITY frames is no longer
+  accepted. The priority flag, weight and exclusive bit in HEADERS remain
+  independent of this option. Once the server advertises
+  ``SETTINGS_NO_RFC7540_PRIORITIES=1``, nghttp2 omits these fields from
+  subsequent HEADERS frames.
   Command line: ``--http2-streams <value>``.
 
 ``CURLOPT_HTTP2_NO_PRIORITY`` (long)
   Prevents curl-impersonate from setting the priority bit in the HTTP/2 HEADERS frame.
   Command line: ``--http2-no-priority``.
+
+``CURLOPT_STREAM_WEIGHT`` (long)
+  Sets the HTTP/2 priority weight in HEADERS, from 1 to 256.
+  Command line: ``--http2-stream-weight <weight>``.
 
 ``CURLOPT_STREAM_EXCLUSIVE`` (long)
   Sets HTTP/2 stream exclusiveness as ``0`` or ``1``.

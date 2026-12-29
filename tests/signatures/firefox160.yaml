@@ -23,7 +23,7 @@ signature:
       stream_id: 0
       window_size_increment: 12517377
     - frame_type: HEADERS
-      stream_id: 1
+      stream_id: 3
       headers:
       - 'user-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:160.0) Gecko/20100101
         Firefox/160.0'
@@ -42,6 +42,9 @@ signature:
       - :path
       - :authority
       - :scheme
+    - frame_type: WINDOW_UPDATE
+      stream_id: 3
+      window_size_increment: 12451840
   tls_client_hello:
     partial: true
     ciphersuites:
