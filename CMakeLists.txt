@@ -373,12 +373,14 @@ if(MSVC OR (CMAKE_C_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC"
 endif()
 
 # nghttp2
+_track_external_project_patch(nghttp2 _nghttp2_patch_file _nghttp2_patch_changed)
 ExternalProject_Add(nghttp2
   URL "${NGHTTP2_URL}"
   URL_HASH "${NGHTTP2_URL_HASH}"
   SOURCE_DIR "${DEPS_SRC_DIR}/nghttp2"
   BINARY_DIR "${DEPS_BUILD_DIR}/nghttp2"
   INSTALL_DIR "${DEPS_INSTALL_DIR}"
+  PATCH_COMMAND ${PATCH_EXE} -p1 -i "${_nghttp2_patch_file}"
   CMAKE_ARGS
     ${_common_cmake_args}
     ${_shadow_avoid_cmake_args}
@@ -637,6 +639,7 @@ endif()
 _track_external_project_patch(curl _curl_patch_file _curl_patch_changed)
 if(NOT _curl_patch_changed AND
    (_brotli_patch_changed OR _boringssl_patch_changed OR
+    _nghttp2_patch_changed OR
     _nghttp3_patch_changed OR _ngtcp2_patch_changed))
   _invalidate_external_project(curl "A curl dependency patch changed")
 endif()
