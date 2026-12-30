@@ -116,6 +116,41 @@ TLS
 HTTP/2
 ------
 
+``CURLOPT_HPACK_POLICY`` (string)
+  Selects the request encoder with ``--hpack-policy <policy>``. Accepted values
+  are ``chrome``, ``firefox``, ``safari``, and ``default``. Passing ``NULL`` or
+  ``default`` restores nghttp2's normal behavior. Safari currently uses
+  nghttp2's native encoding rules. Chrome and Firefox allow the peer to
+  increase the request table beyond 4096 bytes. Firefox always Huffman
+  encodes literals and sends paths as literals.
+
+  **Privacy consideration** — Chrome permits incremental indexing of
+  Authorization and short Cookie values. This can retain credentials in
+  the connection's compression table. Firefox and Safari mark these fields
+  as never indexed.
+
+``CURLOPT_HTTP2_DATA_FRAME_SIZE`` (long)
+  Limits the DATA payload to 1–16384 bytes. Flow control and short writes
+  can reduce it further. Use ``--http2-data-frame-size <bytes>`` on the CLI.
+
+``CURLOPT_HTTP2_HEADERS_FRAME_SIZE`` (long)
+  Limits each HEADERS and CONTINUATION payload to 6–16384 bytes, including
+  any five-byte priority field. Use ``--http2-headers-frame-size <bytes>``
+  on the CLI.
+
+Both limits exclude the nine-byte frame header. Zero restores the default
+of 16384 bytes. These controls are independent of the HPACK policy and
+of the HTTP/2 SETTINGS advertised to the peer. Set them after selecting
+a profile with libcurl. Explicit CLI options override preset values.
+
+=================  ========  =====  =======
+Profile family     HPACK     DATA   HEADERS
+=================  ========  =====  =======
+Chrome and Edge    chrome    16375  16374
+Firefox and Tor    firefox   16000  16384
+Safari             safari    16374  16384
+=================  ========  =====  =======
+
 ``CURLOPT_HTTP2_PSEUDO_HEADERS_ORDER`` (string)
   Sets the order of the HTTP/2 pseudo-headers. The value must contain the letters
   ``m``, ``a``, ``s``, and ``p``, representing ``:method``, ``:authority``,
