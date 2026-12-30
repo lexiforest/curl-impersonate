@@ -1,0 +1,13 @@
+if(NOT CMAKE_INSTALL_DO_STRIP)
+  return()
+endif()
+
+get_filename_component(bindir "@CMAKE_INSTALL_BINDIR@" ABSOLUTE BASE_DIR "${CMAKE_INSTALL_PREFIX}")
+get_filename_component(libdir "@CMAKE_INSTALL_LIBDIR@" ABSOLUTE BASE_DIR "${CMAKE_INSTALL_PREFIX}")
+set(curl_binary "$ENV{DESTDIR}${bindir}/curl-impersonate")
+file(REAL_PATH "$ENV{DESTDIR}${libdir}/libcurl-impersonate.so" curl_library)
+
+execute_process(
+  COMMAND "@CMAKE_STRIP@" "${curl_binary}" "${curl_library}"
+  COMMAND_ERROR_IS_FATAL ANY
+)
