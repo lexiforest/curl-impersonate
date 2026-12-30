@@ -5230,7 +5230,7 @@ index 0000000000..90f5d23e4f
 +    .alps = true,
 +    .ech = "true",
 +    .http_header_order =
-+      "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
++      "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
 +      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,"
 +      "accept-language,cookie,priority",
@@ -5253,7 +5253,7 @@ index 0000000000..90f5d23e4f
 +    .quic_transport_parameters = "5:6291456;8:100;7:6291456;4:15728640;17:1@GREASE,1;15:AUTO;3:1472;6:6291456;12584:0x4f524947;9:103;GREASE;1:30000;32:65536",
 +    .split_cookies = true,
 +    .http_header_order_redirected =
-+      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
 +      "accept-language,cookie,priority",
