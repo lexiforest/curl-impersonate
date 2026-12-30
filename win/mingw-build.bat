@@ -22,7 +22,7 @@ if "%TOOLCHAIN%"=="clang" (
 )
 
 if not "%ARCH%"=="x86_64" if not "%ARCH%"=="i686" ^
-  if not "%ARCH%"=="aarch64" if not "%ARCH%"=="armv7" (
+if not "%ARCH%"=="aarch64" if not "%ARCH%"=="armv7" (
   echo Unsupported architecture: "%ARCH%" 1>&2
   exit /b 1
 )
