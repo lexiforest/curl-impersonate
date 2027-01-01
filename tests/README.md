@@ -11,6 +11,11 @@ packet lengths, record versions or session ID lengths. Supplied
 `signature.tls_client_hello` and `signature.http3` captures take precedence and
 retain their full checks. Regenerate existing profiles to add the new sections.
 
+HTTP/2 checks require a version of th1 that reads the stream ID on HEADERS
+and the immediately following WINDOW_UPDATE on the same stream. For Firefox,
+the expected increment is the target window minus HTTP/2 setting 4 (65535
+when absent). The earlier WINDOW_UPDATE on stream 0 applies to the connection.
+
 Partial TLS expectations use th1's `ciphersuites` and ordered `extensions`
 structure, including named extension types and fields such as `sig_hash_algs`.
 Unknown fields are omitted. The `grease` flag checks presence without assuming

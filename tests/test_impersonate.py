@@ -1,6 +1,7 @@
 import os
 import sys
 import json
+import re
 import random
 import logging
 import pathlib
@@ -225,14 +226,14 @@ async def _wait_nghttpd(proc: asyncio.subprocess.Process) -> bool:
             return False
 
         line = data.decode("utf-8").rstrip()
-        if "listen 0.0.0.0:8443" in line:
+        if "listen 127.0.0.1:8443" in line:
             return True
 
     return False
 
 
 @pytest.fixture
-async def nghttpd() -> AsyncIterator[asyncio.subprocess.Process]:
+async def nghttpd(tmp_path: pathlib.Path) -> AsyncIterator[asyncio.subprocess.Process]:
     """Initialize an HTTP/2 server.
     The returned object is an asyncio.subprocess.Process object,
     so async methods must be used with it.
@@ -244,6 +245,8 @@ async def nghttpd() -> AsyncIterator[asyncio.subprocess.Process]:
     proc = await asyncio.create_subprocess_exec(
         "nghttpd",
         "-v",
+        "-a", "127.0.0.1",
+        "-d", str(tmp_path),
         "8443",
         "ssl/server.key",
         "ssl/server.crt",
@@ -599,6 +602,60 @@ async def test_http2_headers(
 
     equals, msg = sig.equals(expected_sig)
     assert equals, msg
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "wrapper, options, first, increment, priority",
+    [
+        ("curl_firefox147", [], 3, 12451840, b"weight=42, exclusive=0"),
+        ("curl_firefox133", ["--http2-settings", "2:0;4:32768"],
+         3, 12550144, b"weight=42, exclusive=0"),
+        ("curl_firefox133", ["--http2-streams", "0"],
+         1, 0, b"weight=42, exclusive=0"),
+        ("curl_firefox133", ["--http2-streams", "5:131072", "--http2-no-priority"],
+         5, 0, None),
+        ("curl_chrome154", [], 1, 0, b"weight=256, exclusive=1"),
+    ],
+)
+async def test_http2_streams(
+    pytestconfig: pytest.Config,
+    nghttpd: asyncio.subprocess.Process,
+    wrapper: str,
+    options: list[str],
+    first: int,
+    increment: int,
+    priority: bytes | None,
+) -> None:
+    """The initial ID applies once and the window applies to each request."""
+    binary = os.path.join(pytestconfig.getoption("install_dir"), "bin", wrapper)
+    url = "https://localhost:8443"
+    assert _run_curl(binary, None, ["-k", *options], [url, url]) == 0
+    output = await _read_proc_output(nghttpd, timeout=2)
+
+    # th1 stops at the first request. Check both requests in the server log.
+    frames = re.findall(
+        rb"recv (HEADERS|WINDOW_UPDATE|PRIORITY) frame .*stream_id=(\d+)>", output
+    )
+    expected = [(b"WINDOW_UPDATE", b"0")]
+    for stream_id in (first, first + 2):
+        expected.append((b"HEADERS", str(stream_id).encode()))
+        if increment:
+            expected.append((b"WINDOW_UPDATE", str(stream_id).encode()))
+    assert frames == expected
+    if increment:
+        assert output.count(f"window_size_increment={increment})".encode()) == 2
+
+    # Newer nghttpd versions opt out of legacy priority after the first request.
+    _, initial, reused = output.split(b"recv HEADERS frame")
+    if priority is None:
+        assert b"dep_stream_id=" not in output
+    else:
+        assert priority in initial
+        if b"SETTINGS_NO_RFC7540_PRIORITIES(0x09):1" in output:
+            assert b"dep_stream_id=" not in reused
+        else:
+            assert priority in reused
 
 
 def _http3_transport_parameters(

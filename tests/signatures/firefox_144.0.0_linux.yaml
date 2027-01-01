@@ -37,7 +37,10 @@ signature:
       - :path
       - :authority
       - :scheme
-      stream_id: 15
+      stream_id: 3
+    - frame_type: WINDOW_UPDATE
+      stream_id: 3
+      window_size_increment: 12451840
   tls_client_hello:
     ciphersuites:
     - 4865

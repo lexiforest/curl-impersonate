@@ -538,6 +538,30 @@ index ccbb4895ef..af5ceff942 100644
  This works with Rustls on Windows, macOS, Android and iOS. On Linux it is
  equivalent to using the Mozilla CA certificate bundle. When used with Rustls
  _only_ the native CA store is consulted, not other locations set at run time or
+diff --git a/docs/libcurl/opts/CURLOPT_STREAM_WEIGHT.md b/docs/libcurl/opts/CURLOPT_STREAM_WEIGHT.md
+index 2d450c4cb9..ea06b824b6 100644
+--- a/docs/libcurl/opts/CURLOPT_STREAM_WEIGHT.md
++++ b/docs/libcurl/opts/CURLOPT_STREAM_WEIGHT.md
+@@ -35,8 +35,8 @@ stream used by the easy *handle*. Setting and using weights only makes
+ sense and is only usable when doing multiple streams over the same
+ connections, which thus implies that you use CURLMOPT_PIPELINING(3).
+ 
+-This option can be set during transfer and causes the updated weight info get
+-sent to the server the next time an HTTP/2 frame is sent to the server.
++The weight is sent in the request HEADERS frame when priority is enabled.
++Changing it after the request has started only affects subsequent requests.
+ 
+ See section 5.3 of RFC 7540 for protocol details.
+ 
+@@ -48,7 +48,7 @@ streams).
+ 
+ # DEFAULT
+ 
+-16
++256 unless overridden by an impersonation profile.
+ 
+ # %PROTOCOLS%
+ 
 diff --git a/docs/libcurl/opts/Makefile.inc b/docs/libcurl/opts/Makefile.inc
 index f0dc077a94..3b8a60e62f 100644
 --- a/docs/libcurl/opts/Makefile.inc
@@ -930,7 +954,7 @@ index 0000000000..ecaa58a00e
 +git df curl-8_23_0 -- . ':(exclude)tests/**' > chrome.patch
 +mv chrome.patch ../curl-impersonate/patches/curl.patch
 diff --git a/include/curl/curl.h b/include/curl/curl.h
-index ccc9a09ac8..b8e253f2c7 100644
+index ccc9a09ac8..f2e451dfb4 100644
 --- a/include/curl/curl.h
 +++ b/include/curl/curl.h
 @@ -187,6 +187,10 @@ typedef enum {
@@ -956,7 +980,7 @@ index ccc9a09ac8..b8e253f2c7 100644
  /*
   * All CURLOPT_* values.
   */
-@@ -2288,6 +2297,180 @@ typedef enum {
+@@ -2288,6 +2297,183 @@ typedef enum {
    /* Space-separated list of components to sign for HTTP Message Signatures */
    CURLOPT(CURLOPT_HTTPSIG_HEADERS, CURLOPTTYPE_STRINGPOINT, 332),
  
@@ -1010,7 +1034,10 @@ index ccc9a09ac8..b8e253f2c7 100644
 +  /* curl-impersonate: HTTP2 initial window update */
 +  CURLOPT(CURLOPT_HTTP2_WINDOW_UPDATE, CURLOPTTYPE_LONG, 1008),
 +
-+  /* curl-impersonate: Set the initial streams settings for http2. */
++  /* curl-impersonate: HTTP/2 streams on a new connection. "0" disables
++   * overrides. "first-id:window" starts at a positive odd stream ID and
++   * increases each request's receive window to the given size in bytes
++   * after HEADERS, if larger than SETTINGS_INITIAL_WINDOW_SIZE. */
 +  CURLOPT(CURLOPT_HTTP2_STREAMS, CURLOPTTYPE_STRINGPOINT, 1010),
 +
 +  /* curl-impersonate: enable tls grease */
@@ -1137,7 +1164,7 @@ index ccc9a09ac8..b8e253f2c7 100644
    CURLOPT_LASTENTRY /* the last unused */
  } CURLoption;
  
-@@ -3022,7 +3205,14 @@ typedef enum {
+@@ -3022,7 +3208,14 @@ typedef enum {
    CURLINFO_HTTPAUTH_USED    = CURLINFO_LONG + 69,
    CURLINFO_PROXYAUTH_USED   = CURLINFO_LONG + 70,
    CURLINFO_SIZE_DELIVERED   = CURLINFO_OFF_T + 71,
@@ -1753,7 +1780,7 @@ index d5337eb353..b2fb669979 100644
  /**
   * Return the n-th header entry or NULL if it does not exist.
 diff --git a/lib/easy.c b/lib/easy.c
-index 9d467f4c4b..857b04c064 100644
+index 9d467f4c4b..1eebaf2615 100644
 --- a/lib/easy.c
 +++ b/lib/easy.c
 @@ -70,10 +70,14 @@
@@ -1771,7 +1798,7 @@ index 9d467f4c4b..857b04c064 100644
  #include "curl_sspi.h" /* Curl_sspi_global_init()/Curl_sspi_global_cleanup() */
  #include "curlx/timeval.h" /* for curlx_now_init() */
  #include "curlx/version_win32.h" /* for curlx_verify_windows_init() */
-@@ -361,6 +365,444 @@ CURLsslset curl_global_sslset(curl_sslbackend id, const char *name,
+@@ -361,6 +365,443 @@ CURLsslset curl_global_sslset(curl_sslbackend id, const char *name,
    return rc;
  }
  
@@ -2035,11 +2062,10 @@ index 9d467f4c4b..857b04c064 100644
 +      return ret;
 +  }
 +
-+  if(opts->http2_streams) {
-+    ret = curl_easy_setopt(data, CURLOPT_HTTP2_STREAMS, opts->http2_streams);
-+    if(ret)
-+      return ret;
-+  }
++  /* Clear a previous profile's stream settings when switching profiles. */
++  ret = curl_easy_setopt(data, CURLOPT_HTTP2_STREAMS, opts->http2_streams);
++  if(ret)
++    return ret;
 +
 +  if(opts->http2_no_priority) {
 +    ret = curl_easy_setopt(data, CURLOPT_HTTP2_NO_PRIORITY, opts->http2_no_priority);
@@ -2216,7 +2242,7 @@ index 9d467f4c4b..857b04c064 100644
  /*
   * curl_easy_init() is the external interface to alloc, setup and init an
   * easy handle that is returned. If anything goes wrong, NULL is returned.
-@@ -369,6 +811,8 @@ CURL *curl_easy_init(void)
+@@ -369,6 +810,8 @@ CURL *curl_easy_init(void)
  {
    CURLcode result;
    struct Curl_easy *data;
@@ -2225,7 +2251,7 @@ index 9d467f4c4b..857b04c064 100644
  
    /* Make sure we inited the global SSL stuff */
    global_init_lock();
-@@ -391,6 +835,30 @@ CURL *curl_easy_init(void)
+@@ -391,6 +834,30 @@ CURL *curl_easy_init(void)
      return NULL;
    }
  
@@ -2256,7 +2282,7 @@ index 9d467f4c4b..857b04c064 100644
    return data;
  }
  
-@@ -1078,6 +1546,19 @@ CURL *curl_easy_duphandle(CURL *curl)
+@@ -1078,6 +1545,19 @@ CURL *curl_easy_duphandle(CURL *curl)
          goto fail;
      }
  
@@ -2276,7 +2302,7 @@ index 9d467f4c4b..857b04c064 100644
      /* Reinitialize an SSL engine for the new handle
       * note: the engine name has already been copied by dupset */
      str = CURL_EASY_STR(outcurl, STRING_SSL_ENGINE);
-@@ -1174,6 +1655,21 @@ void curl_easy_reset(CURL *curl)
+@@ -1174,6 +1654,21 @@ void curl_easy_reset(CURL *curl)
      Curl_http_auth_cleanup_digest(data);
  #endif
      data->master_mid = UINT32_MAX;
@@ -3302,7 +3328,7 @@ index 016e42c3bd..09ba2a05fc 100644
    }
  
 diff --git a/lib/http2.c b/lib/http2.c
-index 9010179e57..1690e9407f 100644
+index 9010179e57..496cbbfd3b 100644
 --- a/lib/http2.c
 +++ b/lib/http2.c
 @@ -46,6 +46,7 @@
@@ -3342,7 +3368,23 @@ index 9010179e57..1690e9407f 100644
  #define H2_BINSETTINGS_LEN 80
  
  struct cf_h2_ctx {
-@@ -218,17 +222,66 @@ static size_t populate_settings(nghttp2_settings_entry *iv,
+@@ -100,6 +104,7 @@ struct cf_h2_ctx {
+   struct u32_ptrset streams; /* hash of `data->mid` to `h2_stream_ctx` */
+   size_t drain_total; /* sum of all stream's UrlState drain */
+   uint32_t initial_win_size; /* current initial window size (settings) */
++  int32_t stream_window_size; /* optional receive target for request streams */
+   uint32_t max_concurrent_streams;
+   uint32_t goaway_error;        /* goaway error code from server */
+   int32_t remote_max_sid;       /* max id processed by server */
+@@ -181,6 +186,7 @@ static void cf_h2_ctx_init(struct cf_h2_ctx *ctx, bool via_h1_upgrade)
+   Curl_bufq_initp(&ctx->outbufq, &ctx->stream_bufcp, H2_NW_SEND_CHUNKS, 0);
+   curlx_dyn_init(&ctx->scratch, CURL_MAX_HTTP_HEADER);
+   Curl_u32_ptrset_init(&ctx->streams, h2_stream_hash_free);
++  ctx->initial_win_size = NGHTTP2_INITIAL_WINDOW_SIZE;
+   ctx->remote_max_sid = INT32_MAX;
+   ctx->via_h1_upgrade = via_h1_upgrade;
+   ctx->initialized = TRUE;
+@@ -218,17 +224,66 @@ static size_t populate_settings(nghttp2_settings_entry *iv,
                                  struct Curl_easy *data,
                                  struct cf_h2_ctx *ctx)
  {
@@ -3418,139 +3460,191 @@ index 9010179e57..1690e9407f 100644
  }
  
  static ssize_t populate_binsettings(uint8_t *binsettings,
-@@ -255,6 +308,71 @@ static CURLcode cf_h2_update_settings(struct cf_h2_ctx *ctx,
+@@ -255,6 +310,40 @@ static CURLcode cf_h2_update_settings(struct cf_h2_ctx *ctx,
    return CURLE_OK;
  }
  
-+/* HTTP/2 priorities are deprecated, but retain this helper for Firefox
-+ * impersonation profiles which use the legacy priority tree. */
-+static CURLcode http2_set_stream_priority(struct Curl_cfilter *cf,
-+                                          struct Curl_easy *data,
-+                                          int32_t stream_id,
-+                                          int32_t dep_stream_id,
-+                                          int32_t weight,
-+                                          int exclusive)
++/* Choose the first request ID and per-stream receive window once per
++ * HTTP/2 connection. */
++static CURLcode http2_setup_streams(struct cf_h2_ctx *ctx,
++                                    struct Curl_easy *data)
 +{
++  const char *p = CURL_EASY_STR(data, STRING_HTTP2_STREAMS);
++  curl_off_t id, window;
 +  int rv;
-+  struct cf_h2_ctx *ctx = cf->ctx;
-+  nghttp2_priority_spec pri_spec;
 +
-+  nghttp2_priority_spec_init(&pri_spec, dep_stream_id, weight, exclusive);
-+  rv = nghttp2_submit_priority(ctx->h2, NGHTTP2_FLAG_NONE,
-+                               stream_id, &pri_spec);
++  if(!p || !*p || !strcmp(p, "0"))
++    return CURLE_OK;
++
++  if(curlx_str_number(&p, &id, INT32_MAX) || !(id & 1) ||
++     curlx_str_single(&p, ':') ||
++     curlx_str_number(&p, &window, NGHTTP2_MAX_WINDOW_SIZE) || *p) {
++    failf(data, "Expected HTTP/2 streams setting 0 or odd-stream-id:window");
++    return CURLE_BAD_FUNCTION_ARGUMENT;
++  }
++
++  /* The upgrade request already opened stream 1 without HEADERS. */
++  if(ctx->via_h1_upgrade)
++    return CURLE_OK;
++
++  rv = nghttp2_session_set_next_stream_id(ctx->h2, (int32_t)id);
 +  if(rv) {
-+    failf(data, "nghttp2_submit_priority() failed: %s(%d)",
++    failf(data, "nghttp2_session_set_next_stream_id() failed: %s(%d)",
 +          nghttp2_strerror(rv), rv);
 +    return CURLE_HTTP2;
 +  }
-+
-+  return CURLE_OK;
-+}
-+
-+/*
-+ * curl-impersonate: Firefox used an elaborate scheme of HTTP/2 streams to
-+ * split the load for HTML, JavaScript, CSS and images. It built a tree of
-+ * streams with different weights and communicated it to the server. Retain
-+ * the path even though legacy HTTP/2 priorities are deprecated.
-+ */
-+static CURLcode http2_set_stream_priorities(struct Curl_cfilter *cf,
-+                                            struct Curl_easy *data)
-+{
-+  const char *streams = CURL_EASY_STR(data, STRING_HTTP2_STREAMS);
-+  struct Curl_str stream;
-+
-+  while(streams &&
-+        !curlx_str_until(&streams, &stream, CURL_MAX_INPUT_LENGTH, ',')) {
-+    const char *p = curlx_str(&stream);
-+    /* stream ID : exclusive : dependency ID : weight */
-+    curl_off_t fields[4];
-+    size_t i;
-+    CURLcode result;
-+
-+    for(i = 0; i < CURL_ARRAYSIZE(fields); ++i) {
-+      while(*p == ':')
-+        ++p;
-+      curlx_str_passblanks(&p);
-+      if(curlx_str_number(&p, &fields[i], INT32_MAX) ||
-+         (p != streams && *p != ':'))
-+        return CURLE_BAD_FUNCTION_ARGUMENT;
-+    }
-+
-+    result = http2_set_stream_priority(cf, data, (int32_t)fields[0],
-+                                       (int32_t)fields[2], (int32_t)fields[3],
-+                                       (int)fields[1]);
-+    if(result)
-+      return result;
-+    if(curlx_str_single(&streams, ','))
-+      break;
-+  }
++  if(window > ctx->initial_win_size)
++    ctx->stream_window_size = (int32_t)window;
 +  return CURLE_OK;
 +}
 +
  #define H2_STREAM_CTX(ctx, data)                                         \
    ((struct h2_stream_ctx *)(                                             \
      (data) ? Curl_u32_ptrset_get(&(ctx)->streams, (data)->mid) : NULL))
-@@ -1773,18 +1891,26 @@ out:
+@@ -312,16 +401,17 @@ static struct Curl_easy *cf_h2_get_stream_xfer(struct Curl_cfilter *cf,
+ static int32_t cf_h2_get_desired_local_win(struct Curl_cfilter *cf,
+                                            struct Curl_easy *data)
+ {
++  struct cf_h2_ctx *ctx = cf->ctx;
+   curl_off_t avail = Curl_rlimit_avail(&data->progress.dl.rlimit, NULL);
+ 
+-  (void)cf;
+   if(avail < CURL_OFF_T_MAX) { /* limit in place */
+     if(avail <= 0)
+       return 0;
+     else if(avail < INT32_MAX)
+       return (int32_t)avail;
+   }
+-  return H2_STREAM_WINDOW_SIZE_MAX;
++  return ctx->stream_window_size ? ctx->stream_window_size :
++    H2_STREAM_WINDOW_SIZE_MAX;
+ }
+ 
+ static CURLcode cf_h2_update_local_win(struct Curl_cfilter *cf,
+@@ -337,7 +427,9 @@ static CURLcode cf_h2_update_local_win(struct Curl_cfilter *cf,
+   if(dwsize != stream->local_window_size) {
+     int32_t wsize = nghttp2_session_get_stream_effective_local_window_size(
+                       ctx->h2, stream->id);
+-    if(dwsize > wsize) {
++    /* For an explicit target, set_local_window_size already queues any
++     * necessary increase when a paused or rate-limited stream resumes. */
++    if(dwsize > wsize && !ctx->stream_window_size) {
+       rv = nghttp2_session_set_local_window_size(ctx->h2, NGHTTP2_FLAG_NONE,
+                                                  stream->id, dwsize);
+       if(rv) {
+@@ -731,7 +823,6 @@ static struct Curl_easy *h2_duphandle(struct Curl_cfilter *cf,
+   if(second) {
+     struct h2_stream_ctx *second_stream;
+     http2_data_setup(cf, second, &second_stream);
+-    second->state.weight = data->state.weight;
+     if(data->share)
+       (void)Curl_share_easy_link(second, data->share);
+     /* copy a range of options from the parent handle */
+@@ -1112,11 +1203,6 @@ int Curl_nghttp2_fr_print(const nghttp2_frame *frame, char *buffer,
+                           !!(frame->hd.flags & NGHTTP2_FLAG_END_HEADERS),
+                           !!(frame->hd.flags & NGHTTP2_FLAG_END_STREAM));
+   }
+-  case NGHTTP2_PRIORITY: {
+-    return curl_msnprintf(buffer, blen,
+-                          "FRAME[PRIORITY, len=%d, flags=%d]",
+-                          (int)frame->hd.length, frame->hd.flags);
+-  }
+   case NGHTTP2_RST_STREAM: {
+     return curl_msnprintf(buffer, blen,
+                           "FRAME[RST_STREAM, len=%d, flags=%d, error=%u]",
+@@ -1164,6 +1250,7 @@ int Curl_nghttp2_fr_print(const nghttp2_frame *frame, char *buffer,
+                           frame->hd.flags);
+   }
+ }
++#endif /* CURLVERBOSE */
+ 
+ static int on_frame_send(nghttp2_session *session, const nghttp2_frame *frame,
+                          void *userp)
+@@ -1172,8 +1259,8 @@ static int on_frame_send(nghttp2_session *session, const nghttp2_frame *frame,
+   struct cf_h2_ctx *ctx = cf->ctx;
+   struct Curl_easy *data = CF_DATA_CURRENT(cf);
+ 
+-  (void)session;
+   DEBUGASSERT(data);
++#ifdef CURLVERBOSE
+   if(Curl_trc_cf_is_verbose(cf, data)) {
+     char buffer[256];
+     int len;
+@@ -1181,6 +1268,23 @@ static int on_frame_send(nghttp2_session *session, const nghttp2_frame *frame,
+     buffer[len] = 0;
+     CURL_TRC_CF(data, cf, "[%d] -> %s", frame->hd.stream_id, buffer);
+   }
++#endif
++  if(frame->hd.type == NGHTTP2_HEADERS &&
++     frame->headers.cat == NGHTTP2_HCAT_REQUEST &&
++     ctx->stream_window_size) {
++    /* nghttp2 opens the stream while sending HEADERS. Until SETTINGS is
++     * acknowledged its local window may still be 65535, so use the delta
++     * from the advertised setting, not an absolute window size. */
++    int32_t increment = ctx->stream_window_size -
++      (int32_t)ctx->initial_win_size;
++    int rv = nghttp2_submit_window_update(session, NGHTTP2_FLAG_NONE,
++                                          frame->hd.stream_id, increment);
++    if(rv) {
++      failf(data, "[%d] nghttp2_submit_window_update() failed: %s(%d)",
++            frame->hd.stream_id, nghttp2_strerror(rv), rv);
++      return NGHTTP2_ERR_CALLBACK_FAILURE;
++    }
++  }
+   if((frame->hd.type == NGHTTP2_GOAWAY) && !ctx->sent_goaway) {
+     /* A GOAWAY not initiated by us, but by nghttp2 itself on detecting
+      * a protocol error on the connection */
+@@ -1190,7 +1294,6 @@ static int on_frame_send(nghttp2_session *session, const nghttp2_frame *frame,
+   }
+   return 0;
+ }
+-#endif /* CURLVERBOSE */
+ 
+ static int on_frame_recv(nghttp2_session *session, const nghttp2_frame *frame,
+                          void *userp)
+@@ -1773,68 +1876,17 @@ out:
    return result;
  }
  
-+/*
-+ * curl-impersonate: use Chrome's default HTTP/2 stream weight instead of
-+ * nghttp2's default stream weight.
-+ */
-+#define CHROME_DEFAULT_STREAM_WEIGHT  256
-+#define SAFARI_DEFAULT_STREAM_WEIGHT  255
-+#define FIREFOX_DEFAULT_STREAM_WEIGHT 42
-+
- static int sweight_wanted(const struct Curl_easy *data)
- {
-   /* 0 weight is not set by user and we take the nghttp2 default one */
-   return data->set.weight ?
+-static int sweight_wanted(const struct Curl_easy *data)
+-{
+-  /* 0 weight is not set by user and we take the nghttp2 default one */
+-  return data->set.weight ?
 -    data->set.weight : NGHTTP2_DEFAULT_WEIGHT;
-+    data->set.weight : CHROME_DEFAULT_STREAM_WEIGHT;
- }
- 
- static int sweight_in_effect(const struct Curl_easy *data)
- {
-   /* 0 weight is not set by user and we take the nghttp2 default one */
-   return data->state.weight ?
+-}
+-
+-static int sweight_in_effect(const struct Curl_easy *data)
+-{
+-  /* 0 weight is not set by user and we take the nghttp2 default one */
+-  return data->state.weight ?
 -    data->state.weight : NGHTTP2_DEFAULT_WEIGHT;
-+    data->state.weight : CHROME_DEFAULT_STREAM_WEIGHT;
- }
- 
- /*
-@@ -1793,12 +1919,23 @@ static int sweight_in_effect(const struct Curl_easy *data)
-  * struct.
-  */
- 
-+/*
-+ * curl-impersonate: Firefox used stream 13 as the parent of the stream which
-+ * fetched the main HTML resource.
-+ */
-+#define FIREFOX_DEFAULT_STREAM_DEP 13
-+
- static void h2_pri_spec(struct Curl_easy *data,
-                         nghttp2_priority_spec *pri_spec)
- {
+-}
+-
+-/*
+- * h2_pri_spec() fills in the pri_spec struct, used by nghttp2 to send weight
+- * and dependency to the peer. It also stores the updated values in the state
+- * struct.
+- */
+-
+-static void h2_pri_spec(struct Curl_easy *data,
+-                        nghttp2_priority_spec *pri_spec)
+-{
 -  int prio = data->set.weight;
 -  nghttp2_priority_spec_init(pri_spec, 0, sweight_wanted(data), FALSE);
 -  data->state.weight = prio;
-+  /* curl-impersonate: use the configured exclusive flag from data->set.
-+   * The dependency ID can be changed to FIREFOX_DEFAULT_STREAM_DEP for the
-+   * legacy Firefox priority path. */
-+  nghttp2_priority_spec_init(pri_spec, 0,
-+                             sweight_wanted(data),
-+                             data->set.stream_exclusive);
-+  data->state.weight = data->set.weight;
-+  data->state.stream_exclusive = data->set.stream_exclusive;
- }
- 
- /*
-@@ -1811,16 +1948,19 @@ static CURLcode h2_progress_egress(struct Curl_cfilter *cf,
+-}
+-
+-/*
+- * Check if there is been an update in the priority /
+- * dependency settings and if so it submits a PRIORITY frame with the updated
+- * info.
+- * Flush any out data pending in the network buffer.
+- */
++/* Flush pending output to the network. */
+ static CURLcode h2_progress_egress(struct Curl_cfilter *cf,
                                     struct Curl_easy *data)
  {
    struct cf_h2_ctx *ctx = cf->ctx;
-+  struct h2_stream_ctx *stream = H2_STREAM_CTX(ctx, data);
    int rv = 0;
  
 -  if(sweight_wanted(data) != sweight_in_effect(data)) {
@@ -3559,32 +3653,49 @@ index 9010179e57..1690e9407f 100644
 -       (sweight_wanted(data) != sweight_in_effect(data))) {
 -      /* send new weight and/or dependency */
 -      nghttp2_priority_spec pri_spec;
-+  /* curl-impersonate: also detect a change to the exclusive flag. */
-+  if(stream && stream->id > 0 &&
-+     ((sweight_wanted(data) != sweight_in_effect(data)) ||
-+      (data->set.stream_exclusive != data->state.stream_exclusive))) {
-+    /* send new weight and/or dependency */
-+    nghttp2_priority_spec pri_spec;
- 
+-
 -      h2_pri_spec(data, &pri_spec);
-+    h2_pri_spec(data, &pri_spec);
-+    /* curl-impersonate: do not send PRIORITY frames for the main stream. */
-+    if(stream->id != 1) {
-       CURL_TRC_CF(data, cf, "[%d] Queuing PRIORITY", stream->id);
-       DEBUGASSERT(stream->id != -1);
-       rv = nghttp2_submit_priority(ctx->h2, NGHTTP2_FLAG_NONE,
-@@ -2137,7 +2277,9 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+-      CURL_TRC_CF(data, cf, "[%d] Queuing PRIORITY", stream->id);
+-      DEBUGASSERT(stream->id != -1);
+-      rv = nghttp2_submit_priority(ctx->h2, NGHTTP2_FLAG_NONE,
+-                                   stream->id, &pri_spec);
+-      if(rv)
+-        goto out;
+-    }
+-  }
+-
+   ctx->nw_out_blocked = 0;
+   while(!rv && !ctx->nw_out_blocked && nghttp2_session_want_write(ctx->h2))
+     rv = nghttp2_session_send(ctx->h2);
+ 
+-out:
+   if(nghttp2_is_fatal(rv)) {
+     CURL_TRC_CF(data, cf, "nghttp2_session_send error (%s)%d",
+                 nghttp2_strerror(rv), rv);
+@@ -2130,14 +2182,20 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+     goto out;
+   }
+ 
+-  h2_pri_spec(data, &pri_spec);
++  /* Apply weight and exclusivity only in the request HEADERS. */
++  nghttp2_priority_spec_init(&pri_spec, 0,
++                             data->set.weight ? data->set.weight :
++                             NGHTTP2_MAX_WEIGHT, data->set.stream_exclusive);
+   if(!nghttp2_session_check_request_allowed(ctx->h2))
+     CURL_TRC_CF(data, cf, "send request NOT allowed (via nghttp2)");
+ 
    /* Check the initial windows size of the transfer (rate-limits?) and
     * send an updated settings on changes from previous value. */
    initial_win_size = cf_h2_initial_win_size(data);
 -  if(initial_win_size != ctx->initial_win_size) {
 +  /* curl-impersonate: keep an explicitly configured SETTINGS fingerprint. */
-+  if(!CURL_EASY_STR(data, STRING_HTTP2_SETTINGS) &&
++  if(!ctx->stream_window_size &&
++     !CURL_EASY_STR(data, STRING_HTTP2_SETTINGS) &&
 +     (initial_win_size != ctx->initial_win_size)) {
      result = cf_h2_update_settings(ctx, initial_win_size);
      if(result)
        goto out;
-@@ -2150,11 +2292,13 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+@@ -2150,11 +2208,13 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
    case HTTPREQ_PUT:
      data_prd.read_callback = req_body_read_callback;
      data_prd.source.ptr = NULL;
@@ -3600,7 +3711,26 @@ index 9010179e57..1690e9407f 100644
                                         NULL, stream);
    }
  
-@@ -2488,8 +2632,15 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
+@@ -2189,6 +2249,8 @@ static CURLcode h2_submit(struct h2_stream_ctx **pstream,
+ #endif
+ 
+   stream->id = stream_id;
++  if(ctx->stream_window_size)
++    stream->local_window_size = ctx->stream_window_size;
+ 
+   body = (const char *)buf + *pnwritten;
+   bodylen = len - *pnwritten;
+@@ -2412,9 +2474,7 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
+   nghttp2_session_callbacks_set_on_frame_recv_callback(cbs, on_frame_recv);
+   nghttp2_session_callbacks_set_on_invalid_frame_recv_callback(cbs,
+     cf_h2_on_invalid_frame_recv);
+-#ifdef CURLVERBOSE
+   nghttp2_session_callbacks_set_on_frame_send_callback(cbs, on_frame_send);
+-#endif
+   nghttp2_session_callbacks_set_on_data_chunk_recv_callback(
+     cbs, on_data_chunk_recv);
+   nghttp2_session_callbacks_set_on_stream_close_callback(cbs, on_stream_close);
+@@ -2488,8 +2548,15 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
      }
    }
  
@@ -3618,23 +3748,13 @@ index 9010179e57..1690e9407f 100644
    if(rc) {
      failf(data, "nghttp2_session_set_local_window_size() failed: %s(%d)",
            nghttp2_strerror(rc), rc);
-@@ -2497,6 +2648,20 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
+@@ -2497,6 +2564,10 @@ static CURLcode cf_h2_ctx_open(struct Curl_cfilter *cf,
      goto out;
    }
  
-+  /* curl-impersonate: retain the legacy Firefox stream-priority path. No
-+   * current browser profile enables it, so it remains disabled by default.
-+   *
-+   * result = http2_set_stream_priorities(cf, data);
-+   * if(result)
-+   *   goto out;
-+   *
-+   * Firefox's first request stream followed its idle priority streams:
-+   *
-+   * #define FIREFOX_DEFAULT_STREAM_ID 15
-+   * nghttp2_session_set_next_stream_id(ctx->h2,
-+   *                                    FIREFOX_DEFAULT_STREAM_ID);
-+   */
++  result = http2_setup_streams(ctx, data);
++  if(result)
++    goto out;
 +
    /* all set, traffic will be send on connect */
    result = CURLE_OK;
@@ -3655,10 +3775,10 @@ index c3270da1cc..807f0ad6ae 100644
   * Store nghttp2 version info in this buffer.
 diff --git a/lib/impersonate.c b/lib/impersonate.c
 new file mode 100644
-index 0000000000..9b18a1c44f
+index 0000000000..6acf695d32
 --- /dev/null
 +++ b/lib/impersonate.c
-@@ -0,0 +1,3173 @@
+@@ -0,0 +1,3182 @@
 +#include "curl_setup.h"
 +#include <curl/curl.h>
 +#include "impersonate.h"
@@ -4233,7 +4353,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4293,7 +4413,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4353,7 +4473,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4413,7 +4533,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4473,7 +4593,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4533,7 +4653,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4619,7 +4739,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4705,7 +4825,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4794,7 +4914,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +  },
 +  {
@@ -4812,8 +4932,8 @@ index 0000000000..9b18a1c44f
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
-+    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
++    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,cookie,priority",
++    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,cookie,priority",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
 +    .tls_grease = true,
@@ -4835,7 +4955,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +    .quic_cid_length = "webkit",
 +    .quic_initial_packet_number = 1,
@@ -4888,8 +5008,8 @@ index 0000000000..9b18a1c44f
 +    .alpn = true,
 +    .alps = true,
 +    .ech = "true",
-+    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
-+    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
++    .http_header_order = "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,cookie,priority",
++    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,cookie,priority",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
 +    .tls_grease = true,
@@ -4911,7 +5031,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +    .quic_cid_length = "webkit",
 +    .quic_initial_packet_number = 1,
@@ -4970,8 +5090,8 @@ index 0000000000..9b18a1c44f
 +      "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
 +      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
-+    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
++      "accept-language,cookie,priority",
++    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,cookie,priority",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
 +    .tls_grease = true,
@@ -4994,7 +5114,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +    .quic_cid_length = "webkit",
 +    .quic_initial_packet_number = 1,
@@ -5051,8 +5171,8 @@ index 0000000000..9b18a1c44f
 +      "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
 +      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
-+    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
++      "accept-language,cookie,priority",
++    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-dest,referer,accept-encoding,accept-language,cookie,priority",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
 +    .tls_grease = true,
@@ -5075,7 +5195,7 @@ index 0000000000..9b18a1c44f
 +      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +    .quic_cid_length = "webkit",
 +    .quic_initial_packet_number = 1,
@@ -5128,11 +5248,11 @@ index 0000000000..9b18a1c44f
 +    .alps = true,
 +    .ech = "true",
 +    .http_header_order =
-+      "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
++      "host,sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,"
 +      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
-+    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,priority,cookie",
++      "accept-language,cookie,priority",
++    .http3_http_header_order = "sec-ch-ua,sec-ch-ua-mobile,sec-ch-ua-platform,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,sec-fetch-mode,sec-fetch-user,sec-fetch-dest,referer,accept-encoding,accept-language,cookie,priority",
 +    .tls_session_ticket = true,
 +    .tls_permute_extensions = true,
 +    .tls_grease = true,
@@ -5151,10 +5271,10 @@ index 0000000000..9b18a1c44f
 +    .quic_transport_parameters = "5:6291456;8:100;7:6291456;4:15728640;17:1@GREASE,1;15:AUTO;3:1472;6:6291456;12584:0x4f524947;9:103;GREASE;1:30000;32:65536",
 +    .split_cookies = true,
 +    .http_header_order_redirected =
-+      "upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
++      "host,upgrade-insecure-requests,user-agent,accept,sec-fetch-site,"
 +      "sec-fetch-mode,sec-fetch-user,sec-fetch-dest,sec-ch-ua,"
 +      "sec-ch-ua-mobile,sec-ch-ua-platform,referer,accept-encoding,"
-+      "accept-language,priority,cookie",
++      "accept-language,cookie,priority",
 +    .form_boundary = "webkit",
 +    .quic_cid_length = "webkit",
 +    .quic_initial_packet_number = 1,
@@ -5468,6 +5588,7 @@ index 0000000000..9b18a1c44f
 +    .alpn = true,
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_stream_exclusive = 0,
 +    .cert_compression = "zlib,brotli,zstd",
@@ -5536,6 +5657,7 @@ index 0000000000..9b18a1c44f
 +    .alpn = true,
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_stream_exclusive = 0,
 +    .cert_compression = "zlib,brotli,zstd",
@@ -5604,6 +5726,7 @@ index 0000000000..9b18a1c44f
 +    .alpn = true,
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_stream_exclusive = 0,
 +    .http2_stream_weight = 42,
@@ -5674,6 +5797,7 @@ index 0000000000..9b18a1c44f
 +    .alpn = true,
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_stream_exclusive = 0,
 +    .http2_stream_weight = 42,
@@ -5720,6 +5844,7 @@ index 0000000000..9b18a1c44f
 +    .tls_extension_order = "0-23-65281-10-11-35-16-5-34-18-51-43-13-45-28-27-65037",
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_no_priority = false,
 +    .split_cookies = true,
@@ -5762,6 +5887,7 @@ index 0000000000..9b18a1c44f
 +    .tls_extension_order = "0-23-65281-10-11-35-16-5-34-18-51-43-13-45-28-27-65037",
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_no_priority = false,
 +    .split_cookies = true,
@@ -5807,6 +5933,7 @@ index 0000000000..9b18a1c44f
 +    .tls_extension_order = "0-23-65281-10-11-35-16-5-34-18-51-43-13-45-28-27-65037",
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_no_priority = false,
 +    .split_cookies = true,
@@ -5850,6 +5977,7 @@ index 0000000000..9b18a1c44f
 +    .tls_extension_order = "0-23-65281-10-11-35-16-5-34-18-51-43-13-45-28-27-65037",
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "3:12582912",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_no_priority = false,
 +    .split_cookies = true,
@@ -6813,6 +6941,7 @@ index 0000000000..9b18a1c44f
 +    .alpn = true,
 +    .http2_settings = "1:65536;2:0;4:131072;5:16384",
 +    .http2_window_update = 12517377,
++    .http2_streams = "15:0",
 +    .http2_pseudo_headers_order = "mpas",
 +    .http2_stream_exclusive = 0,
 +    .http2_stream_weight = 42,
@@ -8308,7 +8437,7 @@ index d8e77c7f13..4ffeda15f3 100644
  
  #endif /* HEADER_CURL_SOCKS_H */
 diff --git a/lib/transfer.c b/lib/transfer.c
-index 3f0f2157ae..92f7c6f065 100644
+index 3f0f2157ae..4a37f1d094 100644
 --- a/lib/transfer.c
 +++ b/lib/transfer.c
 @@ -74,7 +74,25 @@
@@ -8349,6 +8478,14 @@ index 3f0f2157ae..92f7c6f065 100644
      if(curl_strnequal(head->data, thisheader, thislen) &&
         Curl_headersep(head->data[thislen]))
        return head->data;
+@@ -504,7 +524,6 @@ CURLcode Curl_pretransfer(struct Curl_easy *data)
+   data->state.authproxy.want = data->set.proxyauth;
+   curlx_safefree(data->info.wouldredirect);
+   curlx_safefree(data->info.effective_url);
+-  Curl_data_priority_clear_state(data);
+   if(data->set.http_auto_referer)
+     Curl_bufref_free(&data->state.referer);
+   if(CURL_EASY_STR(data, STRING_SET_REFERER))
 diff --git a/lib/transfer.h b/lib/transfer.h
 index 0ad0d549ed..9bd7bfb3dc 100644
 --- a/lib/transfer.h
@@ -8362,7 +8499,7 @@ index 0ad0d549ed..9bd7bfb3dc 100644
                          const char *thisheader,
                          const size_t thislen);
 diff --git a/lib/url.c b/lib/url.c
-index b189d52841..24e92bf56b 100644
+index b189d52841..6c5bc30caf 100644
 --- a/lib/url.c
 +++ b/lib/url.c
 @@ -175,6 +175,12 @@ void Curl_freeset(struct Curl_easy *data)
@@ -8464,16 +8601,47 @@ index b189d52841..24e92bf56b 100644
                                           &m->ssl_config,
  #ifndef CURL_DISABLE_PROXY
                                           &m->proxy_ssl_config);
-@@ -2576,6 +2606,7 @@ CURLcode Curl_init_transfer(struct Curl_easy *data, struct connectdata *conn)
- void Curl_data_priority_clear_state(struct Curl_easy *data)
- {
-   data->state.weight = 0;
-+  data->state.stream_exclusive = FALSE;
+@@ -2571,15 +2601,6 @@ CURLcode Curl_init_transfer(struct Curl_easy *data, struct connectdata *conn)
+   return result;
  }
  
- #endif /* USE_HTTP2 || USE_HTTP3 */
+-#if defined(USE_HTTP2) || defined(USE_HTTP3)
+-
+-void Curl_data_priority_clear_state(struct Curl_easy *data)
+-{
+-  data->state.weight = 0;
+-}
+-
+-#endif /* USE_HTTP2 || USE_HTTP3 */
+-
+ CURLcode Curl_conn_meta_set(struct connectdata *conn, const char *key,
+                             void *meta_data, Curl_meta_dtor *meta_dtor)
+ {
+diff --git a/lib/url.h b/lib/url.h
+index cbb68795c9..7c241066ad 100644
+--- a/lib/url.h
++++ b/lib/url.h
+@@ -81,18 +81,4 @@ struct Curl_easy *Curl_get_admin(struct Curl_easy *data);
+  * result != (CURLE_OK | CURLE_AGAIN) or `r1`. */
+ CURLcode Curl_1st_fatal(CURLcode r1, CURLcode r2);
+ 
+-#if defined(USE_HTTP2) || defined(USE_HTTP3)
+-void Curl_data_priority_clear_state(struct Curl_easy *data);
+-#else
+-#define Curl_data_priority_clear_state(x)
+-#endif /* USE_HTTP2 || USE_HTTP3 */
+-
+-#ifdef USE_NGHTTP2
+-CURLcode Curl_data_priority_add_child(struct Curl_easy *parent,
+-                                      struct Curl_easy *child,
+-                                      bool exclusive);
+-#else
+-#define Curl_data_priority_add_child(x, y, z) CURLE_NOT_BUILT_IN
+-#endif
+-
+ #endif /* HEADER_CURL_URL_H */
 diff --git a/lib/urldata.h b/lib/urldata.h
-index 249331d30b..bbfe36dad9 100644
+index 249331d30b..4be944f33c 100644
 --- a/lib/urldata.h
 +++ b/lib/urldata.h
 @@ -182,6 +182,7 @@ struct ConnectBits {
@@ -8546,15 +8714,17 @@ index 249331d30b..bbfe36dad9 100644
  #ifdef CURLVERBOSE
    struct curl_trc_feat *feat; /* opt. trace feature transfer is part of */
  #endif
-@@ -631,6 +666,7 @@ struct UrlState {
+@@ -629,9 +664,6 @@ struct UrlState {
+   curl_off_t last_conn_id; /* The last assigned connection or -1 */
+   uint32_t last_cpid; /* last connection pool id used */
  
- #if defined(USE_HTTP2) || defined(USE_HTTP3)
-   int weight; /* shallow copy of data->set */
-+  BIT(stream_exclusive); /* HTTP/2 dependency is exclusive */
- #endif
+-#if defined(USE_HTTP2) || defined(USE_HTTP3)
+-  int weight; /* shallow copy of data->set */
+-#endif
    uint16_t followlocation; /* redirect counter */
    uint8_t retrycount; /* number of retries on a new connection, up to
-@@ -706,6 +742,8 @@ enum dupstring {
+                                CONN_MAX_RETRIES */
+@@ -706,6 +738,8 @@ enum dupstring {
    STRING_SSL_CRLFILE,     /* CRL file to check certificate */
    STRING_SSL_ISSUERCERT,  /* issuer cert file to check certificate */
    STRING_SERVICE_NAME,    /* Service name */
@@ -8563,7 +8733,7 @@ index 249331d30b..bbfe36dad9 100644
  #ifndef CURL_DISABLE_PROXY
    STRING_CERT_PROXY,      /* client certificate filename */
    STRING_CERT_TYPE_PROXY, /* format for certificate (default: PEM)*/
-@@ -794,6 +832,7 @@ enum dupstring {
+@@ -794,6 +828,7 @@ enum dupstring {
    STRING_DNS_LOCAL_IP6,
  #endif
    STRING_SSL_EC_CURVES,
@@ -8571,7 +8741,7 @@ index 249331d30b..bbfe36dad9 100644
  #ifndef CURL_DISABLE_AWS
    STRING_AWS_SIGV4, /* Parameters for V4 signature */
  #endif
-@@ -807,6 +846,24 @@ enum dupstring {
+@@ -807,6 +842,24 @@ enum dupstring {
  #endif
    STRING_ECH_CONFIG,            /* CURLOPT_ECH_CONFIG */
    STRING_ECH_PUBLIC,            /* CURLOPT_ECH_PUBLIC */
@@ -8596,7 +8766,7 @@ index 249331d30b..bbfe36dad9 100644
    STRING_SSL_SIGNATURE_ALGORITHMS, /* CURLOPT_SSL_SIGNATURE_ALGORITHMS */
  
    STRING_LAST /* not used, an end-of-list marker */
-@@ -881,6 +938,8 @@ struct UserDefined {
+@@ -881,6 +934,8 @@ struct UserDefined {
                                  download */
    curl_off_t set_resume_from;  /* continue [ftp] transfer from here */
    struct curl_slist *headers; /* linked list of extra headers */
@@ -8605,7 +8775,7 @@ index 249331d30b..bbfe36dad9 100644
    struct curl_httppost *httppost;  /* linked list of old POST data */
  #if !defined(CURL_DISABLE_MIME) || !defined(CURL_DISABLE_FORM_API)
    curl_mimepart *mimepostp;  /* MIME/POST data. */
-@@ -1048,6 +1107,7 @@ struct UserDefined {
+@@ -1048,6 +1103,7 @@ struct UserDefined {
    BIT(sep_headers);     /* handle host and proxy headers separately */
  #ifndef CURL_DISABLE_COOKIES
    BIT(cookiesession);   /* new cookie session? */
@@ -8613,7 +8783,7 @@ index 249331d30b..bbfe36dad9 100644
  #endif
    BIT(crlf);            /* convert crlf on ftp upload(?) */
  #ifdef USE_SSH
-@@ -1064,6 +1124,7 @@ struct UserDefined {
+@@ -1064,6 +1120,7 @@ struct UserDefined {
    BIT(get_filetime);     /* get the time and get of the remote file */
  #ifndef CURL_DISABLE_PROXY
    BIT(tunnel_thru_httpproxy); /* use CONNECT through an HTTP proxy */
@@ -8621,7 +8791,7 @@ index 249331d30b..bbfe36dad9 100644
  #endif
    BIT(prefer_ascii);     /* ASCII rather than binary */
    BIT(remote_append);    /* append, not overwrite, on upload */
-@@ -1107,7 +1168,21 @@ struct UserDefined {
+@@ -1107,7 +1164,21 @@ struct UserDefined {
    BIT(sasl_ir);         /* Enable/disable SASL initial response */
    BIT(tcp_keepalive);  /* use TCP keepalives */
    BIT(tcp_fastopen);   /* use TCP Fast Open */
@@ -8643,7 +8813,7 @@ index 249331d30b..bbfe36dad9 100644
    BIT(path_as_is);     /* allow dotdots? */
    BIT(pipewait);       /* wait for multiplex status before starting a new
                            connection */
-@@ -1132,7 +1207,14 @@ struct UserDefined {
+@@ -1132,7 +1203,14 @@ struct UserDefined {
  #ifndef CURL_DISABLE_WEBSOCKETS
    BIT(ws_raw_mode);
    BIT(ws_no_auto_pong);
@@ -14236,7 +14406,7 @@ index 69554ee490..d0052604bd 100644
  # if unit tests are enabled, build a static library to link them with
  if BUILD_UNITTESTS
 diff --git a/src/config2setopts.c b/src/config2setopts.c
-index 736cdd3db1..e61db975e0 100644
+index 736cdd3db1..c7f309206a 100644
 --- a/src/config2setopts.c
 +++ b/src/config2setopts.c
 @@ -403,6 +403,9 @@ static CURLcode ssl_setopts(struct OperationConfig *config, CURL *curl)
@@ -14342,7 +14512,7 @@ index 736cdd3db1..e61db975e0 100644
  
    return result;
  }
-@@ -713,6 +782,95 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
+@@ -713,6 +782,93 @@ static CURLcode http_setopts(struct OperationConfig *config, CURL *curl,
    if(config->hsts)
      MY_SETOPT_STR(curl, CURLOPT_HSTS, config->hsts);
  
@@ -14383,9 +14553,7 @@ index 736cdd3db1..e61db975e0 100644
 +                   config->http2_stream_weight);
 +
 +  if(config->http2_streams)
-+    my_setopt_str(curl,
-+                  CURLOPT_HTTP2_STREAMS,
-+                  config->http2_streams);
++    MY_SETOPT_STR(curl, CURLOPT_HTTP2_STREAMS, config->http2_streams);
 +
 +  if(config->http3_pseudo_headers_order)
 +    my_setopt_str(curl,
@@ -14438,7 +14606,7 @@ index 736cdd3db1..e61db975e0 100644
    if(config->expect100timeout_ms > 0)
      my_setopt_long(curl, CURLOPT_EXPECT_100_TIMEOUT_MS,
                     config->expect100timeout_ms);
-@@ -882,6 +1040,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
+@@ -882,6 +1038,10 @@ static CURLcode proxy_setopts(struct OperationConfig *config, CURL *curl)
    if(config->haproxy_clientip)
      MY_SETOPT_STR(curl, CURLOPT_HAPROXY_CLIENT_IP, config->haproxy_clientip);
  
@@ -14449,7 +14617,7 @@ index 736cdd3db1..e61db975e0 100644
    MY_SETOPT_STR(curl, CURLOPT_PROXY_KEYPASSWD, config->proxy_key_passwd);
  
    return result;
-@@ -969,11 +1131,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
+@@ -969,11 +1129,13 @@ static CURLcode credentials_and_headers_setopts(struct OperationConfig *config,
      my_setopt_bitmask(curl, CURLOPT_HTTPAUTH, config->authtype);
  
    my_setopt_slist(curl, CURLOPT_HTTPHEADER, config->headers);
@@ -14465,7 +14633,7 @@ index 736cdd3db1..e61db975e0 100644
    }
  
    MY_SETOPT_STR(curl, CURLOPT_KEYPASSWD, config->key_passwd);
-@@ -1002,6 +1166,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
+@@ -1002,6 +1164,13 @@ static CURLcode transfer_setopts(struct OperationConfig *config,
    if(result)
      return result;
  

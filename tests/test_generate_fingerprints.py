@@ -12,6 +12,7 @@ import pytest
 import yaml
 from th1.tls.signature import TLSClientHelloSignature
 from th1.tls.extensions import TLSExtensionSignature
+from th1.http2.signature import HTTP2Signature
 
 from test_impersonate import _assert_http3_signature, _assert_partial_tls_signature
 
@@ -82,6 +83,64 @@ def test_generated_protocols(profile):
     }
     assert signature["http3"]["headers"] == {"user-agent": "example-h3"}
     assert signature["http3"]["settings"] == "1:65536;7:100;GREASE"
+
+
+@pytest.mark.parametrize("client,version,target,options,initial,first,increment", [
+    ("firefox", "132", "firefox132", {}, 131072, 3, 12451840),
+    ("firefox", "133.0.3", "firefox133", {}, 131072, 3, 12451840),
+    ("firefox", "160", "alias", {}, 32768, 3, 12550144),
+    ("firefox", "160", "alias", {"http2_streams": "0"}, 131072, 1, 0),
+    ("firefox", "160", "alias", {"http2_streams": "7:0"}, 131072, 7, 0),
+    ("tor", "14.5", "tor145", {}, 131072, 15, 0),
+    ("example", "1", "example", {}, 131072, 1, 0),
+    ("example", "1", "example", {"http2_streams": "5:100000"}, None, 5, 34465),
+    ("example", "1", "example", {"http2_streams": "7:32768"}, 32768, 7, 0),
+    ("example", "1", "example", {"http2_streams": "9:32768"}, 65535, 9, 0),
+])
+def test_http2_streams(profile, client, version, target, options, initial, first, increment):
+    fp = profile["fingerprint"]
+    fp.update(client=client, client_version=version, http_version="v2", tls_version="1.2",
+              http2_settings="2:0" if initial is None else f"2:0;4:{initial}",
+              http2_window_update=12517377, **options)
+    preset = generator.render_preset(profile, target, 32)
+    expected = options.get("http2_streams", {3: "3:12582912", 15: "15:0"}.get(first))
+    if expected and expected != "0":
+        assert f'.http2_streams = "{expected}",' in preset
+    else:
+        assert ".http2_streams" not in preset
+    sig = generator.render_signature(profile, target, 32)["signature"]["http2"]
+    frames = HTTP2Signature.from_dict(sig).frames
+    assert [(f.frame_type, f.stream_id) for f in frames[:3]] == [
+        ("SETTINGS", 0), ("WINDOW_UPDATE", 0), ("HEADERS", first),
+    ]
+    assert frames[1].window_size_increment == 12517377
+    if increment:
+        assert frames[3].to_dict() == {
+            "frame_type": "WINDOW_UPDATE", "stream_id": first,
+            "window_size_increment": increment,
+        }
+    assert len(frames) == (4 if increment else 3)
+
+
+def test_http2_streams_with_default_connection_settings(profile):
+    fp = profile["fingerprint"]
+    del fp["http2_settings"]
+    fp["http2_streams"] = "3:12582912"
+    frames = generator.render_signature(profile, "example", 32)["signature"]["http2"]["frames"]
+    assert {"key": 4, "value": 6291456} in frames[0]["settings"]
+    assert frames[1]["window_size_increment"] == 15663105
+    assert frames[3] == {
+        "frame_type": "WINDOW_UPDATE", "stream_id": 3,
+        "window_size_increment": 6291456,
+    }
+
+
+@pytest.mark.parametrize("streams", ["2:1", "0:2", "3:0:0:201", "3:2147483648", "3:-1"])
+def test_invalid_http2_streams(profile, streams):
+    profile["fingerprint"].update(http_version="v2", tls_version="1.2", http2_streams=streams)
+    for render in (generator.render_preset, generator.render_signature):
+        with pytest.raises(ValueError, match="http2_streams"):
+            render(profile, "example", 32)
 
 
 @pytest.mark.parametrize("source,dest", [

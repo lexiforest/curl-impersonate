@@ -37,6 +37,17 @@ The fingerprint includes fields such as ``client``, ``client_version``,
 ``http2_settings``, ``http2_pseudo_headers_order``, and ``headers``. Optional
 fields describe TLS extensions, header ordering, HTTP/3, and QUIC.
 
+Copy ``http2.streams`` from fp_server into ``fingerprint.http2_streams``.
+This is the third segment of ``http2.akamai_text``. The value encodes the
+first request stream ID and the target receive window in bytes. For example,
+``"3:12582912"`` starts on stream 3. With ``4:131072`` in ``http2_settings``,
+the generated signature expects a WINDOW_UPDATE of 12451840 after HEADERS.
+Keep the connection-level increment in ``http2_window_update``.
+
+When the field is absent, Firefox 132 and newer default to ``"3:12582912"``
+and ``tor145`` defaults to ``"15:0"`` (stream ID only). Set ``"0"`` explicitly
+to disable these defaults.
+
 The generator preserves ``Sec-Fetch-Mode`` and ``Sec-Fetch-Dest`` as supplied
 in each profile. Missing headers stay absent. For a top-level page visit,
 use ``navigate`` and ``document``. A fetch request can use ``cors`` and ``empty``.

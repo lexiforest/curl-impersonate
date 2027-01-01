@@ -171,12 +171,32 @@ def preset_headers(fp, limit):
     return headers(values, fp.get("header_order"), limit, name_overrides=names)
 
 
-def chrome_major_version(fp):
+def client_major_version(fp, client):
     version = str(fp.get("client_version", ""))
-    if (fp.get("client", "").lower() == "chrome"
+    if (fp.get("client", "").lower() == client
             and re.fullmatch(r"\d+(?:\.\d+)*", version)):
         return int(version.split(".")[0])
     return None
+
+
+def http2_streams(fp, target):
+    """Resolve the same first stream ID and receive target for C and YAML."""
+    value = fp.get("http2_streams")
+    if value is None:
+        if target == "tor145":
+            return 15, 0
+        version = client_major_version(fp, "firefox")
+        # Firefox 132 disabled the HTTP/2 dependency tree (Mozilla bug 1915134).
+        if version is not None and version >= 132:
+            return 3, 12582912
+        return None
+    if value in ("", "0", 0):
+        return None
+    if isinstance(value, str) and re.fullmatch(r"[0-9]+:[0-9]+", value):
+        stream_id, window = map(int, value.split(":"))
+        if stream_id % 2 and max(stream_id, window) <= 0x7fffffff:
+            return stream_id, window
+    raise ValueError(f"invalid http2_streams: {value!r}")
 
 
 def tls_grease_sigalgs_enabled(fp):
@@ -185,7 +205,7 @@ def tls_grease_sigalgs_enabled(fp):
         return fp["tls_grease_sigalgs"]
     # Chromium CL 8027270 enabled kTlsGreaseSigalgs by default in M152.
     # https://chromium-review.googlesource.com/c/chromium/src/+/8027270
-    version = chrome_major_version(fp)
+    version = client_major_version(fp, "chrome")
     return version is not None and version >= 152
 
 
@@ -218,7 +238,7 @@ def tls_trust_anchors_permute(fp):
         return fp["tls_trust_anchors_permute"]
     # Chromium CL 8276220 introduced deterministic binary ID ordering in M154.
     # https://chromium-review.googlesource.com/c/chromium/src/+/8276220
-    return chrome_major_version(fp) in (152, 153)
+    return client_major_version(fp, "chrome") in (152, 153)
 
 
 def validate_chrome_http3(fp, name):
@@ -348,6 +368,9 @@ def render_preset(profile, target, limit):
             if key == "tls_extension_order" and fp.get("tls_permute_extensions"):
                 value = None
             emit(key, value)
+    streams = http2_streams(fp, target)
+    if streams is not None:
+        emit("http2_streams", f"{streams[0]}:{streams[1]}")
     for key in ("quic_cid_length", "quic_initial_packet_number"):
         if fp.get(key) is not None:
             emit(key, fp[key])
@@ -492,20 +515,28 @@ def render_signature(profile, target, limit):
     order = fp["http2_pseudo_headers_order"]
     if sorted(order) != sorted(pseudo_names):
         raise ValueError(f"invalid HTTP/2 pseudo-header order: {order!r}")
+    # Mirror curl's defaults when the preset omits its connection settings.
+    raw_settings = fp.get("http2_settings")
+    if raw_settings is None:
+        raw_settings = "1:65536;2:0;4:6291456;6:262144"
     settings = []
-    for item in (fp.get("http2_settings") or "").split(";"):
+    for item in raw_settings.split(";"):
         if item:
             key, value = item.split(":")
             settings.append({"key": int(key), "value": int(value)})
     frames = [{"frame_type": "SETTINGS", "settings": settings, "stream_id": 0}]
-    if fp.get("http2_window_update"):
-        frames.append({"frame_type": "WINDOW_UPDATE", "stream_id": 0,
-                       "window_size_increment": fp["http2_window_update"]})
+    frames.append({"frame_type": "WINDOW_UPDATE", "stream_id": 0,
+                   "window_size_increment": fp.get("http2_window_update") or 15663105})
+    stream_id, window = http2_streams(fp, target) or (1, 0)
     frames.append({
-        "frame_type": "HEADERS", "stream_id": 1,
+        "frame_type": "HEADERS", "stream_id": stream_id,
         "headers": headers(fp.get("headers", {}), fp.get("header_order"), limit),
         "pseudo_headers": [pseudo_names[key] for key in order],
     })
+    initial = next((s["value"] for s in reversed(settings) if s["key"] == 4), 65535)
+    if window > initial:
+        frames.append({"frame_type": "WINDOW_UPDATE", "stream_id": stream_id,
+                       "window_size_increment": window - initial})
     signature = {
         "options": {"tls_permute_extensions": fp.get("tls_permute_extensions", False)},
         "http2": {"frames": frames},
