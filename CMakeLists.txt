@@ -171,6 +171,14 @@ function(_track_external_project_patch project patch_file_var patch_changed_var)
 endfunction()
 
 set(_toolchain_cmake_args)
+if(CMAKE_TOOLCHAIN_FILE)
+  cmake_path(ABSOLUTE_PATH CMAKE_TOOLCHAIN_FILE
+    BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    NORMALIZE
+    OUTPUT_VARIABLE _toolchain_file
+  )
+  list(APPEND _toolchain_cmake_args "-DCMAKE_TOOLCHAIN_FILE=${_toolchain_file}")
+endif()
 if(CMAKE_C_COMPILER)
   list(APPEND _toolchain_cmake_args "-DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}")
 endif()
@@ -182,6 +190,9 @@ if(CMAKE_CROSSCOMPILING AND CMAKE_SYSTEM_NAME)
 endif()
 if(CMAKE_SYSTEM_PROCESSOR)
   list(APPEND _toolchain_cmake_args "-DCMAKE_SYSTEM_PROCESSOR=${CMAKE_SYSTEM_PROCESSOR}")
+endif()
+if(CMAKE_SYSROOT)
+  list(APPEND _toolchain_cmake_args "-DCMAKE_SYSROOT=${CMAKE_SYSROOT}")
 endif()
 if(CMAKE_OSX_SYSROOT)
   list(APPEND _toolchain_cmake_args "-DCMAKE_OSX_SYSROOT=${CMAKE_OSX_SYSROOT}")

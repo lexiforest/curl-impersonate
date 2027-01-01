@@ -517,6 +517,145 @@ jobs:
             host_label: x86_64-macos
     steps: *apple-steps
 
+  build-openbsd:
+    name: (${{ matrix.host_label }}) Build curl-impersonate
+    runs-on: ubuntu-latest
+    env:
+      LLVM_MAJOR: "22"
+      OPENBSD_RELEASE: "8.0"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            host_label: x86_64-openbsd
+            cross: false
+          - arch: arm64
+            triple: aarch64-unknown-openbsd
+            host_label: aarch64-openbsd
+            cross: true
+          - arch: riscv64
+            triple: riscv64-unknown-openbsd
+            host_label: riscv64-openbsd
+            cross: true
+    steps:
+      - name: Checkout the repo
+        uses: actions/checkout@v4
+
+      - name: Build
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "${{ env.OPENBSD_RELEASE }}"
+          arch: amd64
+          cpu: 4
+          mem: 8192
+          envs: 'LICENSE_FILES LLVM_MAJOR OPENBSD_RELEASE'
+          prepare: |
+            set -e
+            pkg_add -Uu
+            pkg_add cmake ninja gmake
+
+            if ${{ matrix.cross }}; then
+              pkg_add "llvm%$LLVM_MAJOR"
+
+              mirror_url="https://cdn.openbsd.org/pub/OpenBSD/$OPENBSD_RELEASE"
+              release_int="$(echo $OPENBSD_RELEASE | tr -d '.')"
+
+              cd "${{ runner.temp }}"
+              mkdir -p sysroot
+
+              ftp "$mirror_url/${{ matrix.arch }}/SHA256.sig"
+              for pkg in base comp; do
+                file="$pkg$release_int.tgz"
+                ftp "$mirror_url/${{ matrix.arch }}/$file"
+                signify -C -p "/etc/signify/openbsd-$release_int-base.pub" -x SHA256.sig "$file"
+                tar xzf "$file" -C sysroot
+                rm -f "$file"
+              done
+              rm -f SHA256.sig
+            fi
+          run: |
+            set -e
+            install_dir="$PWD/install"
+            artifacts_dir="$PWD/artifacts"
+            license_files="$LICENSE_FILES"
+            mkdir -p "$artifacts_dir"
+
+            cmake_args="-G Ninja -DCMAKE_INSTALL_PREFIX=$install_dir -DUSE_LIBIDN2=OFF"
+            if ${{ matrix.cross }}; then
+              cmake_args="$cmake_args -DCMAKE_C_COMPILER=clang-$LLVM_MAJOR -DCMAKE_CXX_COMPILER=clang++-$LLVM_MAJOR"
+              cmake_args="$cmake_args -DCMAKE_TOOLCHAIN_FILE=.github/${{ matrix.triple }}.cmake"
+              cmake_args="$cmake_args -DCMAKE_SYSROOT=${{ runner.temp }}/sysroot -DCURL_CA_BUNDLE=/etc/ssl/cert.pem"
+              cc="clang-$LLVM_MAJOR --target=${{ matrix.triple }}"
+              ar="llvm-ar-$LLVM_MAJOR"
+            else
+              cc="cc"
+              ar="ar"
+            fi
+
+            gmake configure BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+            gmake build BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+
+            gmake install-strip BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+            cmake -P build/CollectLicenses.cmake
+            license_dir="$PWD/build/licenses"
+
+            install_lib_dir="$install_dir/lib"
+            deps_lib_dir="$PWD/build/deps/install/lib"
+            deps_libs="libcares.a libz.a libzstd.a libbrotlidec.a libbrotlicommon.a libbrotlienc.a libnghttp2.a libnghttp3.a libngtcp2.a libngtcp2_crypto_boringssl.a libssl.a libcrypto.a"
+
+            for lib in $deps_libs; do
+              cp "$deps_lib_dir/$lib" "$install_lib_dir"
+            done
+
+            cd "$install_lib_dir"
+            mv libcurl-impersonate.a libcurl-impersonate.orig.a
+            $cc -r -o libcurl-impersonate.full.o -Wl,--whole-archive \
+              libcurl-impersonate.orig.a $deps_libs \
+              -Wl,--no-whole-archive
+            $ar rcs libcurl-impersonate.a libcurl-impersonate.full.o
+            rm -f libcurl-impersonate.full.o $deps_libs libcurl-impersonate.orig.a
+
+            if ${{ matrix.cross }}; then
+              rm -rf "${{ runner.temp }}/sysroot"
+            fi
+
+            if ${{ startsWith(github.ref, 'refs/tags/') }}; then
+              tar -czf "$artifacts_dir/libcurl-impersonate-${{ github.ref_name }}.${{ matrix.host_label }}.tar.gz" lib* -C "$install_dir" include -C "$license_dir" $license_files
+              cd "$install_dir/bin"
+              tar -czf "$artifacts_dir/curl-impersonate-${{ github.ref_name }}.${{ matrix.host_label }}.tar.gz" curl-impersonate curl_* -C "$license_dir" $license_files
+            else
+              tar -czf "$artifacts_dir/libcurl-impersonate.${{ matrix.host_label }}.tar.gz" lib* -C "$install_dir" include -C "$license_dir" $license_files
+              cd "$install_dir/bin"
+              tar -czf "$artifacts_dir/curl-impersonate.${{ matrix.host_label }}.tar.gz" curl-impersonate curl_* -C "$license_dir" $license_files
+            fi
+
+      - name: Check build (x86_64)
+        if: ${{ !matrix.cross }}
+        shell: openbsd {0}
+        run: |
+          make checkbuild BUILD_DIR=build CHECK_IDN=0
+
+      - name: Shutdown x86_64 VM
+        if: ${{ matrix.cross }}
+        run: |
+          ssh openbsd 'halt -p' || true
+
+      - name: Check build (cross)
+        if: ${{ matrix.cross }}
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "${{ env.OPENBSD_RELEASE }}"
+          arch: ${{ matrix.arch }}
+          run: |
+            make checkbuild BUILD_DIR=build CHECK_IDN=0
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifacts.${{ matrix.host_label }}
+          path: artifacts/*.tar.gz
+
   build-bsd:
     name: (${{ matrix.host_label }}) Build curl-impersonate
     runs-on: ubuntu-latest
@@ -536,20 +675,8 @@ jobs:
             vm_arch: riscv64
             host_label: riscv64-freebsd
             release_only: true
-          - os: OpenBSD
-            vm_arch: x86_64
-            host_label: x86_64-openbsd
-            release_only: false
-          # - os: OpenBSD
-          #   vm_arch: aarch64
-          #   host_label: aarch64-openbsd
-          #   release_only: true
-          - os: OpenBSD
-            vm_arch: riscv64
-            host_label: riscv64-openbsd
-            release_only: true
     steps:
-      - name: Skip release-only ${{ matrix.os }} target
+      - name: Skip release-only target
         if: ${{ matrix.release_only && !startsWith(github.ref, 'refs/tags/') }}
         run: echo "Skipping ${{ matrix.host_label }} outside release tag builds."
 
@@ -557,85 +684,64 @@ jobs:
         if: ${{ !matrix.release_only || startsWith(github.ref, 'refs/tags/') }}
         uses: actions/checkout@v4
 
-      - name: Start FreeBSD VM
+      - name: Build
         uses: vmactions/freebsd-vm@v1
-        if: ${{ matrix.os == 'FreeBSD' && (!matrix.release_only || startsWith(github.ref, 'refs/tags/')) }}
+        if: ${{ !matrix.release_only || startsWith(github.ref, 'refs/tags/') }}
         with:
           release: "15.1"
           arch: ${{ matrix.vm_arch }}
           cpu: 4
           mem: 8192
-          custom-shell-name: vmsh
+          envs: 'LICENSE_FILES'
           prepare: |
             export IGNORE_OSVERSION=yes
             pkg update -f
             pkg install -y pkgconf cmake-core ninja gmake
+          run: |
+            set -e
+            install_dir="$PWD/install"
+            artifacts_dir="$PWD/artifacts"
+            license_files="$LICENSE_FILES"
+            mkdir -p "$artifacts_dir"
 
-      - name: Start OpenBSD VM
-        uses: vmactions/openbsd-vm@v1
-        if: ${{ matrix.os == 'OpenBSD' && (!matrix.release_only || startsWith(github.ref, 'refs/tags/')) }}
-        with:
-          release: "8.0"
-          arch: ${{ matrix.vm_arch }}
-          cpu: 4
-          mem: 8192
-          custom-shell-name: vmsh
-          prepare: |
-            pkg_add -Uu
-            pkg_add cmake ninja gmake
+            cmake_args="-G Ninja -DCMAKE_INSTALL_PREFIX=$install_dir -DUSE_LIBIDN2=OFF"
 
-      - name: Build in ${{ matrix.os }}
-        if: ${{ !matrix.release_only || startsWith(github.ref, 'refs/tags/') }}
-        shell: vmsh {0}
-        run: |
-          set -e
-          install_dir="$PWD/install"
-          artifacts_dir="$PWD/artifacts"
-          license_files="LICENSE LICENSE_BORINGSSL LICENSE_BROTLI LICENSE_CARES LICENSE_CURL LICENSE_NGHTTP2 LICENSE_NGHTTP3 LICENSE_NGTCP2 LICENSE_ZLIB LICENSE_ZSTD"
-          rm -rf build "$install_dir" "$artifacts_dir"
-          mkdir -p "$install_dir" "$artifacts_dir"
+            gmake configure BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+            gmake build BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
 
-          cmake_args="-G Ninja -DCMAKE_INSTALL_PREFIX=$install_dir"
-          cmake_args="$cmake_args -DUSE_LIBIDN2=OFF"
+            gmake checkbuild BUILD_DIR=build CHECK_IDN=0
 
-          gmake configure BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
-          gmake build BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+            gmake install-strip BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
+            cmake -P build/CollectLicenses.cmake
+            license_dir="$PWD/build/licenses"
 
-          gmake checkbuild BUILD_DIR=build CHECK_IDN=0
+            install_lib_dir="$install_dir/lib"
+            deps_lib_dir="$PWD/build/deps/install/lib"
+            deps_libs="libcares.a libz.a libzstd.a libbrotlidec.a libbrotlicommon.a libbrotlienc.a libnghttp2.a libnghttp3.a libngtcp2.a libngtcp2_crypto_boringssl.a libssl.a libcrypto.a"
 
-          gmake install-strip BUILD_DIR=build CMAKE_CONFIGURE_ARGS="$cmake_args"
-          cmake -P build/CollectLicenses.cmake
-          license_dir="$PWD/build/licenses"
+            for lib in $deps_libs; do
+              cp "$deps_lib_dir/$lib" "$install_lib_dir"
+            done
 
-          install_lib_dir="$install_dir/lib"
-          deps_lib_dir="$PWD/build/deps/install/lib"
-          deps_libs="libcares.a libz.a libzstd.a libbrotlidec.a libbrotlicommon.a libbrotlienc.a libnghttp2.a libnghttp3.a libngtcp2.a libngtcp2_crypto_boringssl.a libssl.a libcrypto.a"
+            cd "$install_lib_dir"
+            mv libcurl-impersonate.a libcurl-impersonate.orig.a
+            cc -r -o libcurl-impersonate.full.o -Wl,--whole-archive \
+              libcurl-impersonate.orig.a $deps_libs \
+              -Wl,--no-whole-archive
+            ar rcs libcurl-impersonate.a libcurl-impersonate.full.o
+            rm -f libcurl-impersonate.full.o $deps_libs libcurl-impersonate.orig.a
 
-          for lib in $deps_libs; do
-            cp "$deps_lib_dir/$lib" "$install_lib_dir/"
-          done
+            if ${{ startsWith(github.ref, 'refs/tags/') }}; then
+              tar -czf "$artifacts_dir/libcurl-impersonate-${{ github.ref_name }}.${{ matrix.host_label }}.tar.gz" lib* -C "$install_dir" include -C "$license_dir" $license_files
+              cd "$install_dir/bin"
+              tar -czf "$artifacts_dir/curl-impersonate-${{ github.ref_name }}.${{ matrix.host_label }}.tar.gz" curl-impersonate curl_* -C "$license_dir" $license_files
+            else
+              tar -czf "$artifacts_dir/libcurl-impersonate.${{ matrix.host_label }}.tar.gz" lib* -C "$install_dir" include -C "$license_dir" $license_files
+              cd "$install_dir/bin"
+              tar -czf "$artifacts_dir/curl-impersonate.${{ matrix.host_label }}.tar.gz" curl-impersonate curl_* -C "$license_dir" $license_files
+            fi
 
-          cd "$install_lib_dir"
-          mv libcurl-impersonate.a libcurl-impersonate.orig.a
-          cc -r -o libcurl-impersonate.full.o -Wl,--whole-archive \
-            libcurl-impersonate.orig.a $deps_libs \
-            -Wl,--no-whole-archive
-          ar rcs libcurl-impersonate.a libcurl-impersonate.full.o
-          rm -f libcurl-impersonate.full.o
-          rm -f $deps_libs
-          rm -f libcurl-impersonate.orig.a
-
-          if [ "${{ startsWith(github.ref, 'refs/tags/') }}" = "true" ]; then
-            tar -czf "$artifacts_dir/libcurl-impersonate-${{ github.ref_name }}.${{ matrix.host_label }}.tar.gz" lib* -C "$install_dir" include -C "$license_dir" $license_files
-            cd "$install_dir/bin"
-            tar -czf "$artifacts_dir/curl-impersonate-${{ github.ref_name }}.${{ matrix.host_label }}.tar.gz" curl-impersonate curl_* -C "$license_dir" $license_files
-          else
-            tar -czf "$artifacts_dir/libcurl-impersonate.${{ matrix.host_label }}.tar.gz" lib* -C "$install_dir" include -C "$license_dir" $license_files
-            cd "$install_dir/bin"
-            tar -czf "$artifacts_dir/curl-impersonate.${{ matrix.host_label }}.tar.gz" curl-impersonate curl_* -C "$license_dir" $license_files
-          fi
-
-      - name: Upload ${{ matrix.os }} artifacts
+      - name: Upload artifacts
         if: ${{ !matrix.release_only || startsWith(github.ref, 'refs/tags/') }}
         uses: actions/upload-artifact@v4
         with:
